@@ -15,3 +15,6 @@ frontend/dist/
 
 # URL do broker com usuario e senha (lida pelo iniciar.cmd)
 rabbitmq.local
+
+# Flutter (saida de build do Android)
+app_mobile/android/build/

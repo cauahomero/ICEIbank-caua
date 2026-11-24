@@ -98,6 +98,10 @@ class Api {
   Future<Map<String, dynamic>> sacar(int id, double valor) =>
       _requisitar(agenciaResponsavel(id), 'POST', '/contas/$id/sacar', {'valor': valor});
 
+  /// Últimos [limite] eventos da conta, mais recente primeiro, junto com a conta.
+  Future<Map<String, dynamic>> historico(int id, {int limite = 20}) =>
+      _requisitar(agenciaResponsavel(id), 'GET', '/contas/$id/historico?limite=$limite');
+
   /// Aplica uma operação feita offline (Parte E): 409 se a agência mudou desde [vetorConhecido].
   Future<Map<String, dynamic>> sincronizar(int id, String tipo, double valor, List<int> vetorConhecido) => _requisitar(
     agenciaResponsavel(id),

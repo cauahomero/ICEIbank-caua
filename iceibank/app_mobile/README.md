@@ -33,7 +33,7 @@ flutter run -d chrome
 | `lib/offline/armazenamento.dart` | `ArmazenamentoLocal`: contas consultadas e fila de pendentes no Hive (arquivos no Android, IndexedDB no navegador) |
 | `lib/offline/offline_first.dart` | `OfflineFirst`: saldo do cache sem conexão, fila de depósitos/saques offline, sincronização automática ao reconectar (`connectivity_plus`) e tratamento do 409 |
 | `lib/widgets/painel_pendentes.dart` | Estado da conexão, operações pendentes/em conflito (Descartar ou Aplicar mesmo assim) e as últimas sincronizadas |
-| `lib/telas/` | Login e tela principal (saldo, depósito/saque, transferência, criar conta) |
+| `lib/telas/` | Login e tela principal (saldo, depósito/saque, transferência, criar conta, histórico da conta com o vetor de cada evento) |
 
 O app manda cada operação direto para a agência dona da conta (`id % 3`), então não há seletor de "agência de entrada" como no frontend web.
 

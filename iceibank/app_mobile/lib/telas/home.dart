@@ -46,6 +46,7 @@ class HomeTela extends StatelessWidget {
             DepositoSaque(offline: offline),
             Transferencia(api: api),
             CriarConta(api: api),
+            Historico(api: api),
           ],
         ),
       ),
@@ -398,6 +399,123 @@ class _CriarContaState extends State<CriarConta> with OperacaoMixin {
           ),
           FilledButton(onPressed: carregando ? null : _criar, child: const Text('Criar')),
           Mensagem(resultado),
+        ],
+      ),
+    );
+  }
+}
+
+/// Como cada tipo de evento do log aparece no extrato. [sinal]: 1 entrada, -1 saída, 0 só informativo.
+typedef _TipoEvento = ({String Function(Map<String, dynamic> d) descricao, int sinal, String campoValor});
+
+_TipoEvento _evento(String Function(Map<String, dynamic> d) descricao, int sinal, {String campoValor = 'valor'}) =>
+    (descricao: descricao, sinal: sinal, campoValor: campoValor);
+
+final Map<String, _TipoEvento> _tiposEvento = {
+  'CRIAR_CONTA': _evento((_) => 'Abertura de conta', 1, campoValor: 'saldoInicial'),
+  'DEPOSITO': _evento((_) => 'Depósito', 1),
+  'SAQUE': _evento((_) => 'Saque', -1),
+  'RENDIMENTO_CDB': _evento((d) => 'Rendimento CDB (${((d['taxa'] as num) * 100).toStringAsFixed(2)}%)', 1),
+  'TRANSFERENCIA_DEBITO': _evento((d) => 'Transferência enviada para conta ${d['idDestino']}', -1),
+  'TRANSFERENCIA_CREDITO': _evento((d) => 'Transferência recebida da conta ${d['idOrigem']}', 1),
+  'TRANSFERENCIA_CREDITO_REMOTO': _evento((d) => 'Transferência recebida da agência ${d['origemAgencia']}', 1),
+  'TRANSFERENCIA_FALHOU': _evento((d) => 'Falha ao transferir para conta ${d['idDestino']} (valor devolvido)', 1),
+  'TRANSFERENCIA_CONFIRMADA': _evento((d) => 'Transferência para conta ${d['idDestino']} confirmada pelo destino', 0),
+  'TRANSFERENCIA_ESTORNADA': _evento((d) => 'Estorno: ${d['motivo']}', 1),
+};
+
+class Historico extends StatefulWidget {
+  const Historico({super.key, required this.api});
+
+  final Api api;
+
+  @override
+  State<Historico> createState() => _HistoricoState();
+}
+
+class _HistoricoState extends State<Historico> with OperacaoMixin {
+  final _form = GlobalKey<FormState>();
+  final _id = TextEditingController();
+  List<Map<String, dynamic>>? _eventos;
+
+  Future<void> _buscar() async {
+    if (!_form.currentState!.validate()) return;
+    setState(() => _eventos = null);
+    final r = await executar(
+      () => widget.api.historico(int.parse(_id.text.trim())),
+      (r) {
+        final c = r['conta'] as Map<String, dynamic>;
+        return 'Conta ${c['id']} (${c['nomeAluno']}) — saldo atual: ${moeda(c['saldo'] as num)}';
+      },
+    );
+    if (r != null && mounted) {
+      setState(() => _eventos = (r['eventos'] as List).cast<Map<String, dynamic>>());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final eventos = _eventos;
+    return Form(
+      key: _form,
+      child: _Cartao(
+        titulo: 'Histórico da conta',
+        ajuda: 'Últimos 20 eventos, mais recente primeiro, com o relógio vetorial de cada um. Precisa de conexão.',
+        children: [
+          _campo(_id, 'Nº da conta', validator: validarConta),
+          FilledButton(onPressed: carregando ? null : _buscar, child: const Text('Ver histórico')),
+          Mensagem(resultado),
+          if (eventos != null && eventos.isEmpty)
+            const Padding(padding: EdgeInsets.only(top: 12), child: Text('Nenhum evento registrado para esta conta.')),
+          if (eventos != null && eventos.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            for (final ev in eventos) _LinhaEvento(ev),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _LinhaEvento extends StatelessWidget {
+  const _LinhaEvento(this.evento);
+
+  final Map<String, dynamic> evento;
+
+  @override
+  Widget build(BuildContext context) {
+    final textos = Theme.of(context).textTheme;
+    final detalhes = (evento['detalhes'] as Map).cast<String, dynamic>();
+    final tipo = _tiposEvento[evento['tipo']] ?? _evento((_) => '${evento['tipo']}', 0);
+    final valor = detalhes[tipo.campoValor] as num?;
+    final vetor = (evento['timestampVetorial'] as List).join(', ');
+    final quando = DateTime.tryParse('${evento['horaParede']}')?.toLocal();
+    final (String prefixo, Color? cor) = switch (tipo.sinal) {
+      > 0 => ('+ ', Colors.green.shade800),
+      < 0 => ('- ', Theme.of(context).colorScheme.error),
+      _ => ('', null),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Theme.of(context).dividerColor))),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(tipo.descricao(detalhes), style: textos.bodyMedium),
+                Text('${quando != null ? hora(quando) : '--:--:--'}  ·  [$vetor]', style: textos.bodySmall),
+              ],
+            ),
+          ),
+          if (valor != null)
+            Text(
+              '$prefixo${moeda(valor)}',
+              style: textos.bodyMedium?.copyWith(color: cor, fontWeight: FontWeight.w600),
+            ),
         ],
       ),
     );
