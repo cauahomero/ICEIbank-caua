@@ -1,6 +1,6 @@
 package com.iceibank.agencia.mensageria;
 
-import com.iceibank.agencia.config.AgenciaState;
+import com.iceibank.agencia.persistencia.EstadoDuravel;
 import com.iceibank.agencia.log.RegistroEventos;
 import com.iceibank.agencia.model.Conta;
 import com.iceibank.agencia.relogio.RelogioVetorial;
@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class ConsumidorTransferencias {
 
-    private final AgenciaState estado;
+    private final EstadoDuravel estado;
     private final RelogioVetorial relogio;
     private final RegistroEventos registro;
     private final PublicadorTransferencias publicador;
@@ -31,7 +31,7 @@ public class ConsumidorTransferencias {
     // Fica em memória, como as contas: some quando a agência reinicia.
     private final Set<String> processadas = ConcurrentHashMap.newKeySet();
 
-    public ConsumidorTransferencias(AgenciaState estado, RelogioVetorial relogio, RegistroEventos registro,
+    public ConsumidorTransferencias(EstadoDuravel estado, RelogioVetorial relogio, RegistroEventos registro,
                                     PublicadorTransferencias publicador, TransferenciasRegistro transferencias) {
         this.estado = estado;
         this.relogio = relogio;
@@ -74,6 +74,7 @@ public class ConsumidorTransferencias {
         }
 
         conta.creditar(msg.getValor());
+        estado.salvar();
         Map<String, Object> detalhes = new LinkedHashMap<>();
         detalhes.put("idConta", msg.getIdDestino());
         detalhes.put("valor", msg.getValor());
@@ -107,7 +108,10 @@ public class ConsumidorTransferencias {
     private void estornar(MensagemTransferencia msg) {
         int[] recebimento = relogio.aoReceber(msg.getVetorEnvio());
         Conta origem = estado.getContas().get(msg.getIdOrigem());
-        if (origem != null) origem.creditar(msg.getValor());
+        if (origem != null) {
+            origem.creditar(msg.getValor());
+            estado.salvar();
+        }
 
         Transferencia t = transferencias.buscar(msg.getIdTransferencia());
         if (t != null) t.finalizar(Transferencia.ESTORNADA, msg.getMotivo());

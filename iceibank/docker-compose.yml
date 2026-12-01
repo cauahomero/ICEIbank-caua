@@ -1,6 +1,59 @@
-# Broker de mensagens usado na transferência entre agências.
-# Painel de gerenciamento: http://localhost:15672 (usuário/senha: iceibank/iceibank)
+# Ambiente do ICEIBank: 3 agências em containers, monitor de alertas e RabbitMQ.
+# Suba com .\iniciar.cmd (ou docker compose up -d --build). O segredo interno vem do arquivo .env.
+name: iceibank
+
+x-agencia: &agencia
+  build: ./agencia-java
+  image: iceibank-agencia
+  # Se o processo terminar com erro (ex.: uma queda injetada no 2PC), o Docker o sobe de novo
+  restart: on-failure
+  # Espera o broker local aceitar conexões (o iniciar.cmd pula isso com --no-deps se usar o CloudAMQP)
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+  environment: &comum
+    AGENCIA_ID: "0"
+    TOKEN_INTERNO: ${TOKEN_INTERNO:?defina TOKEN_INTERNO no arquivo .env}
+    # Dentro da rede do Docker cada agência escuta em 4000 + id e é achada pelo nome do serviço
+    PORTA_BASE: "4000"
+    AGENCIAS_HOSTS: agencia-0,agencia-1,agencia-2
+    # Sem RABBITMQ_URL (ex.: CloudAMQP, lida de rabbitmq.local pelo iniciar.cmd), usa o RabbitMQ abaixo
+    RABBITMQ_URL: ${RABBITMQ_URL:-amqp://iceibank:iceibank@rabbitmq:5672}
+    CDB_INTERVALOMS: ${CDB_INTERVALO_MS:-300000}
+
 services:
+  # Na máquina, as portas continuam 4006-4008: o app Flutter, o frontend e os scripts não mudam
+  agencia-0:
+    <<: *agencia
+    ports: ["4006:4000"]
+    volumes: ["dados-0:/dados"]
+  agencia-1:
+    <<: *agencia
+    environment:
+      <<: *comum
+      AGENCIA_ID: "1"
+    ports: ["4007:4001"]
+    volumes: ["dados-1:/dados"]
+  agencia-2:
+    <<: *agencia
+    environment:
+      <<: *comum
+      AGENCIA_ID: "2"
+    ports: ["4008:4002"]
+    volumes: ["dados-2:/dados"]
+
+  # Funcionalidade adicional do Sprint 2: assina os alertas de saldo baixo de todas as agências
+  monitor-alertas:
+    image: iceibank-agencia
+    depends_on: [agencia-0]
+    restart: on-failure
+    environment:
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://iceibank:iceibank@rabbitmq:5672}
+    entrypoint: ["java", "-Dsun.stdout.encoding=UTF-8", "-cp", "app.jar",
+                 "-Dloader.main=com.iceibank.agencia.MonitorAlertas",
+                 "org.springframework.boot.loader.launch.PropertiesLauncher"]
+
+  # Painel de gerenciamento: http://localhost:15672 (usuário/senha: iceibank/iceibank)
   rabbitmq:
     image: rabbitmq:3.13-management
     container_name: iceibank-rabbitmq
@@ -10,3 +63,14 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: iceibank
       RABBITMQ_DEFAULT_PASS: iceibank
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+
+# Um volume por agência, montado em /dados: o estado e os logs sobrevivem a recriar o container
+volumes:
+  dados-0:
+  dados-1:
+  dados-2:

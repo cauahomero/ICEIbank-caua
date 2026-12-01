@@ -1,5 +1,6 @@
 package com.iceibank.agencia;
 
+import com.iceibank.agencia.config.AgenciasConfig;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -33,7 +34,7 @@ public class HistoricoLideranca {
     public static void main(String[] args) throws IOException {
         List<JsonNode> eventos = new ArrayList<>();
         ObjectMapper mapper = new ObjectMapper();
-        try (Stream<Path> stream = Files.list(Paths.get("data"))) {
+        try (Stream<Path> stream = Files.list(AgenciasConfig.DATA_DIR)) {
             for (Path arquivo : stream.filter(p -> p.toString().endsWith(".jsonl")).toList()) {
                 for (String linha : MesclarLogs.lerLinhas(arquivo)) {
                     if (linha.isBlank()) continue;

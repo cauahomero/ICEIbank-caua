@@ -42,7 +42,10 @@ public class BullyService {
         SimpleClientHttpRequestFactory fabrica = new SimpleClientHttpRequestFactory();
         fabrica.setConnectTimeout(TIMEOUT_MS);
         fabrica.setReadTimeout(TIMEOUT_MS);
-        this.http = RestClient.builder().requestFactory(fabrica).build();
+        this.http = RestClient.builder()
+                .requestFactory(fabrica)
+                .defaultHeader(AgenciasConfig.CABECALHO_TOKEN_INTERNO, AgenciasConfig.TOKEN_INTERNO)
+                .build();
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -106,7 +109,7 @@ public class BullyService {
         if (lider == idAgencia) return;
 
         try {
-            http.get().uri(urlAgencia(lider) + "/bully/lider").retrieve().toBodilessEntity();
+            http.get().uri(AgenciasConfig.urlAgencia(lider) + "/bully/lider").retrieve().toBodilessEntity();
         } catch (Exception e) {
             registro.registrar("LIDER_NAO_RESPONDEU", relogio.eventoLocal(), Map.of("liderAtual", lider, "agencia", idAgencia));
             liderAtual = null;
@@ -122,13 +125,9 @@ public class BullyService {
         return idAgencia;
     }
 
-    static String urlAgencia(int id) {
-        return "http://localhost:" + (AgenciasConfig.PORTA_BASE + id);
-    }
-
     private boolean enviar(int id, String rota, Map<String, Object> corpo) {
         try {
-            http.post().uri(urlAgencia(id) + rota).body(corpo).retrieve().toBodilessEntity();
+            http.post().uri(AgenciasConfig.urlAgencia(id) + rota).body(corpo).retrieve().toBodilessEntity();
             return true;
         } catch (Exception e) {
             return false;

@@ -1,6 +1,6 @@
 package com.iceibank.agencia.alerta;
 
-import com.iceibank.agencia.config.AgenciaState;
+import com.iceibank.agencia.persistencia.EstadoDuravel;
 import com.iceibank.agencia.log.RegistroEventos;
 import com.iceibank.agencia.mensageria.MensageriaConfig;
 import com.iceibank.agencia.model.Conta;
@@ -21,13 +21,13 @@ import java.util.Map;
 @Component
 public class AlertasSaldo {
 
-    private final AgenciaState estado;
+    private final EstadoDuravel estado;
     private final RelogioVetorial relogio;
     private final RegistroEventos registro;
     private final RabbitTemplate rabbitTemplate;
     private final double limite;
 
-    public AlertasSaldo(AgenciaState estado, RelogioVetorial relogio, RegistroEventos registro,
+    public AlertasSaldo(EstadoDuravel estado, RelogioVetorial relogio, RegistroEventos registro,
                         RabbitTemplate rabbitTemplate, @Value("${alerta.saldo-baixo.limite}") double limite) {
         this.estado = estado;
         this.relogio = relogio;

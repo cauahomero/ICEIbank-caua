@@ -1,6 +1,6 @@
 package com.iceibank.agencia.cdb;
 
-import com.iceibank.agencia.config.AgenciaState;
+import com.iceibank.agencia.persistencia.EstadoDuravel;
 import com.iceibank.agencia.relogio.RelogioVetorial;
 import com.iceibank.agencia.log.RegistroEventos;
 import com.iceibank.agencia.model.Conta;
@@ -19,12 +19,12 @@ import java.util.Map;
 @Component
 public class RendimentoCdb {
 
-    private final AgenciaState estado;
+    private final EstadoDuravel estado;
     private final RelogioVetorial relogio;
     private final RegistroEventos registro;
     private final double taxa;
 
-    public RendimentoCdb(AgenciaState estado, RelogioVetorial relogio, RegistroEventos registro,
+    public RendimentoCdb(EstadoDuravel estado, RelogioVetorial relogio, RegistroEventos registro,
                          @Value("${cdb.taxa}") double taxa) {
         this.estado = estado;
         this.relogio = relogio;
@@ -41,6 +41,7 @@ public class RendimentoCdb {
 
             int[] ts = relogio.eventoLocal();
             conta.creditar(rendimento);
+            estado.salvar();
 
             Map<String, Object> detalhes = new LinkedHashMap<>();
             detalhes.put("id", conta.getId());

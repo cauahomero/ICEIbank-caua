@@ -1,5 +1,6 @@
 package com.iceibank.agencia;
 
+import com.iceibank.agencia.config.AgenciasConfig;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.iceibank.agencia.relogio.RelogioVetorial;
@@ -27,7 +28,7 @@ public class MesclarLogs {
     public static void main(String[] args) {
         List<JsonNode> eventos;
         try {
-            eventos = lerEventos(Paths.get("data"));
+            eventos = lerEventos(AgenciasConfig.DATA_DIR);
         } catch (IOException e) {
             System.err.println("Erro ao ler os arquivos: " + e.getMessage());
             return;

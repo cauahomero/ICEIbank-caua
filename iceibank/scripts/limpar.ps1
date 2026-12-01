@@ -1,26 +1,25 @@
-# Apaga os logs de eventos das agencias (agencia-java\data\*.jsonl), para comecar uma
-# rodada de experimentos do zero (ex.: antes dos prints da linha do tempo causal).
+# Comeca uma rodada de experimentos do zero: remove os containers das agencias e os volumes
+# delas (estado: contas, reservas e transacoes; e os logs de eventos), alem das copias locais
+# dos logs em agencia-java\data.
 #   .\limpar.cmd
 #
-# So limpa com as agencias paradas: os vetores delas continuam em memoria, e um log
-# novo comecando no meio da execucao misturaria a contagem.
+# Atencao: as contas criadas somem. Os vetores das agencias recomecam em [0,0,0] na proxima subida.
 
 $raiz = Split-Path -Parent $PSScriptRoot
 $pastaDados = Join-Path $raiz 'agencia-java\data'
-$PORTA_BASE = 4006
 
-$rodando = 0..2 | Where-Object {
-    Get-NetTCPConnection -LocalPort ($PORTA_BASE + $_) -State Listen -ErrorAction SilentlyContinue
-}
-if ($rodando) {
-    Write-Host "Agencia(s) $($rodando -join ', ') ainda rodando. Rode .\parar.cmd antes de limpar." -ForegroundColor Yellow
-    exit 1
-}
+$docker = Get-Command docker -ErrorAction SilentlyContinue
+$dockerExe = if ($docker) { $docker.Source } else { 'C:\Program Files\Docker\Docker\resources\bin\docker.exe' }
+function Compose { & $dockerExe compose -f (Join-Path $raiz 'docker-compose.yml') @args }
 
-$arquivos = Get-ChildItem (Join-Path $pastaDados '*.jsonl') -ErrorAction SilentlyContinue
-if (-not $arquivos) {
-    Write-Host "Nenhum log para apagar em $pastaDados."
-    exit 0
+Compose rm --stop --force agencia-0 agencia-1 agencia-2
+foreach ($id in 0..2) {
+    & $dockerExe volume rm "iceibank_dados-$id" 2>$null | Out-Null
 }
-$arquivos | Remove-Item
-Write-Host "Logs apagados: $($arquivos.Name -join ', ')" -ForegroundColor Green
+Write-Host "Containers e volumes das agencias removidos." -ForegroundColor Green
+
+$arquivos = Get-ChildItem (Join-Path $pastaDados '*') -Include '*.jsonl', '*.json' -ErrorAction SilentlyContinue
+if ($arquivos) {
+    $arquivos | Remove-Item
+    Write-Host "Copias locais apagadas: $($arquivos.Name -join ', ')" -ForegroundColor Green
+}

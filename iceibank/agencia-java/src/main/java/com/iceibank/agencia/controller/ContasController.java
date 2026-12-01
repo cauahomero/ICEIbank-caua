@@ -1,7 +1,7 @@
 package com.iceibank.agencia.controller;
 
 import com.iceibank.agencia.alerta.AlertasSaldo;
-import com.iceibank.agencia.config.AgenciaState;
+import com.iceibank.agencia.persistencia.EstadoDuravel;
 import com.iceibank.agencia.config.AgenciasConfig;
 import com.iceibank.agencia.dto.CriarContaRequest;
 import com.iceibank.agencia.dto.SincronizacaoRequest;
@@ -21,13 +21,13 @@ import java.util.Map;
 @RestController
 public class ContasController {
 
-    private final AgenciaState estado;
+    private final EstadoDuravel estado;
     private final RelogioVetorial relogio;
     private final RegistroEventos registro;
     private final AlertasSaldo alertas;
     private final TransferenciasController transferencias;
 
-    public ContasController(AgenciaState estado, RelogioVetorial relogio, RegistroEventos registro,
+    public ContasController(EstadoDuravel estado, RelogioVetorial relogio, RegistroEventos registro,
                             AlertasSaldo alertas, TransferenciasController transferencias) {
         this.estado = estado;
         this.relogio = relogio;
@@ -48,6 +48,7 @@ public class ContasController {
         int[] ts = relogio.eventoLocal();
         Conta conta = new Conta(req.getId(), req.getNomeAluno(), req.getSaldoInicial());
         estado.getContas().put(req.getId(), conta);
+        estado.salvar();
 
         Map<String, Object> detalhes = new LinkedHashMap<>();
         detalhes.put("id", req.getId());
@@ -67,6 +68,8 @@ public class ContasController {
         resposta.put("id", conta.getId());
         resposta.put("nomeAluno", conta.getNomeAluno());
         resposta.put("saldo", conta.getSaldo());
+        resposta.put("reservado", conta.getReservado());
+        resposta.put("disponivel", conta.getDisponivel());
         resposta.put("vetorAtual", relogio.obterVetorAtual());
         return ResponseEntity.ok(resposta);
     }
@@ -104,8 +107,7 @@ public class ContasController {
             switch (tipo) {
                 case "DEPOSITO" -> conta.creditar(req.getValor());
                 case "SAQUE" -> {
-                    if (conta.getSaldo() < req.getValor()) return erro(HttpStatus.BAD_REQUEST, "Saldo insuficiente.");
-                    conta.debitar(req.getValor());
+                    if (!conta.debitarSeDisponivel(req.getValor())) return saldoInsuficiente(conta);
                 }
                 case "TRANSFERENCIA" -> {
                     // A checagem do vetor é a mesma; aplicar é a transferência normal (mesma agência ou via fila)
@@ -121,6 +123,7 @@ public class ContasController {
                 }
             }
 
+            estado.salvar();
             int[] ts = relogio.eventoLocal();
             Map<String, Object> detalhes = new LinkedHashMap<>();
             detalhes.put("id", id);
@@ -150,6 +153,7 @@ public class ContasController {
 
         int[] ts = relogio.eventoLocal();
         conta.creditar(req.getValor());
+        estado.salvar();
 
         Map<String, Object> detalhes = new LinkedHashMap<>();
         detalhes.put("id", id);
@@ -164,10 +168,10 @@ public class ContasController {
     public ResponseEntity<?> sacar(@PathVariable int id, @RequestBody ValorRequest req) {
         Conta conta = estado.getContas().get(id);
         if (conta == null) return erro(HttpStatus.NOT_FOUND, "Conta não encontrada nesta agência.");
-        if (conta.getSaldo() < req.getValor()) return erro(HttpStatus.BAD_REQUEST, "Saldo insuficiente.");
+        if (!conta.debitarSeDisponivel(req.getValor())) return saldoInsuficiente(conta);
 
         int[] ts = relogio.eventoLocal();
-        conta.debitar(req.getValor());
+        estado.salvar();
 
         Map<String, Object> detalhes = new LinkedHashMap<>();
         detalhes.put("id", id);
@@ -189,6 +193,16 @@ public class ContasController {
         resposta.put("conta", conta);
         resposta.put("eventos", registro.eventosDaConta(id, limite));
         return ResponseEntity.ok(resposta);
+    }
+
+    /** 422: o pedido é válido, mas o disponível (saldo menos o reservado pelo 2PC) não cobre o valor. */
+    private ResponseEntity<Map<String, Object>> saldoInsuficiente(Conta conta) {
+        Map<String, Object> corpo = new LinkedHashMap<>();
+        corpo.put("erro", "Saldo insuficiente.");
+        corpo.put("saldo", conta.getSaldo());
+        corpo.put("reservado", conta.getReservado());
+        corpo.put("disponivel", conta.getDisponivel());
+        return ResponseEntity.unprocessableEntity().body(corpo);
     }
 
     private ResponseEntity<Map<String, String>> erro(HttpStatus status, String mensagem) {

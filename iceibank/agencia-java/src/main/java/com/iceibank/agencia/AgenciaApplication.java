@@ -17,6 +17,11 @@ public class AgenciaApplication {
             System.exit(1);
         }
 
+        if (AgenciasConfig.TOKEN_INTERNO.isBlank()) {
+            System.err.println("Defina TOKEN_INTERNO (segredo compartilhado entre as agências para as rotas internas).");
+            System.exit(1);
+        }
+
         int porta = AgenciasConfig.PORTA_BASE + idAgencia;
         System.setProperty("server.port", String.valueOf(porta));
         System.setProperty("agencia.id", String.valueOf(idAgencia));

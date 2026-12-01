@@ -27,6 +27,7 @@ public class JwtFiltro extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         return request.getRequestURI().equals("/auth/login")
                 || request.getRequestURI().startsWith("/bully/")
+                || request.getRequestURI().startsWith("/2pc/")
                 || "OPTIONS".equalsIgnoreCase(request.getMethod());
     }
 

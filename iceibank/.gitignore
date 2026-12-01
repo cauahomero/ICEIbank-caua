@@ -1,10 +1,10 @@
-﻿# Node
+# Node
 node_modules/
 agencia/data/*.jsonl
 
 # Java
 agencia-java/target/
-agencia-java/data/*.jsonl
+agencia-java/data/
 
 # Sistema
 Thumbs.db
@@ -18,3 +18,7 @@ rabbitmq.local
 
 # Flutter (saida de build do Android)
 app_mobile/android/build/
+
+# Sprint 4: segredos (token interno, token do LocalStack) e arquivos gerados
+.env
+serverless/build/

@@ -1,7 +1,7 @@
 package com.iceibank.agencia.controller;
 
 import com.iceibank.agencia.alerta.AlertasSaldo;
-import com.iceibank.agencia.config.AgenciaState;
+import com.iceibank.agencia.persistencia.EstadoDuravel;
 import com.iceibank.agencia.config.AgenciasConfig;
 import com.iceibank.agencia.dto.TransferenciaRequest;
 import com.iceibank.agencia.log.RegistroEventos;
@@ -24,7 +24,7 @@ import java.util.UUID;
 @RestController
 public class TransferenciasController {
 
-    private final AgenciaState estado;
+    private final EstadoDuravel estado;
     private final RelogioVetorial relogio;
     private final RegistroEventos registro;
     private final PublicadorTransferencias publicador;
@@ -32,7 +32,7 @@ public class TransferenciasController {
     private final AlertasSaldo alertas;
     private final boolean simularDuplicidade;
 
-    public TransferenciasController(AgenciaState estado, RelogioVetorial relogio, RegistroEventos registro,
+    public TransferenciasController(EstadoDuravel estado, RelogioVetorial relogio, RegistroEventos registro,
                                     PublicadorTransferencias publicador, TransferenciasRegistro transferencias,
                                     AlertasSaldo alertas, @Value("${mensageria.simular-duplicidade}") boolean simularDuplicidade) {
         this.estado = estado;
@@ -48,15 +48,17 @@ public class TransferenciasController {
     public ResponseEntity<?> transferir(@RequestBody TransferenciaRequest req) {
         Conta contaOrigem = estado.getContas().get(req.getIdOrigem());
         if (contaOrigem == null) return erro(HttpStatus.NOT_FOUND, "Conta de origem não encontrada nesta agência.");
-        if (contaOrigem.getSaldo() < req.getValor()) return erro(HttpStatus.BAD_REQUEST, "Saldo insuficiente.");
 
         int agenciaDestino = AgenciasConfig.agenciaResponsavel(req.getIdDestino());
         boolean remota = agenciaDestino != estado.getIdAgencia();
         String idTransferencia = UUID.randomUUID().toString();
 
         // O débito é sempre local, pois esta agência é a dona da conta de origem
+        if (!contaOrigem.debitarSeDisponivel(req.getValor())) {
+            return ResponseEntity.unprocessableEntity().body(Map.of("erro", "Saldo insuficiente."));
+        }
+        estado.salvar();
         int[] tsDebito = relogio.eventoLocal();
-        contaOrigem.debitar(req.getValor());
         Map<String, Object> detalhesDebito = new LinkedHashMap<>();
         detalhesDebito.put("idOrigem", req.getIdOrigem());
         detalhesDebito.put("idDestino", req.getIdDestino());
@@ -68,10 +70,12 @@ public class TransferenciasController {
             Conta contaDestino = estado.getContas().get(req.getIdDestino());
             if (contaDestino == null) {
                 contaOrigem.creditar(req.getValor());
+                estado.salvar();
                 return erro(HttpStatus.NOT_FOUND, "Conta de destino não encontrada.");
             }
             int[] tsCredito = relogio.eventoLocal();
             contaDestino.creditar(req.getValor());
+            estado.salvar();
             Map<String, Object> detalhesCredito = new LinkedHashMap<>();
             detalhesCredito.put("idOrigem", req.getIdOrigem());
             detalhesCredito.put("idDestino", req.getIdDestino());
@@ -96,6 +100,7 @@ public class TransferenciasController {
         } catch (AmqpException e) {
             // Sem broker a mensagem nem saiu, então dá para desfazer o débito na hora
             contaOrigem.creditar(req.getValor());
+            estado.salvar();
             transferencia.finalizar(Transferencia.ESTORNADA, "Mensageria indisponível.");
             Map<String, Object> detalhesFalha = new LinkedHashMap<>(detalhesDebito);
             detalhesFalha.put("erro", e.getMessage());

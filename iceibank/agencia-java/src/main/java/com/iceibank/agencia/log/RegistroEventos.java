@@ -1,5 +1,8 @@
 package com.iceibank.agencia.log;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.iceibank.agencia.config.AgenciasConfig;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -8,7 +11,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -36,11 +38,25 @@ public class RegistroEventos {
     private final Path caminhoArquivo;
     private final List<Map<String, Object>> eventosEmMemoria = new ArrayList<>();
 
-    public RegistroEventos(@Value("${agencia.id}") String idAgencia) throws IOException {
+    public RegistroEventos(@Value("${agencia.id}") String idAgencia, ObjectMapper json) throws IOException {
         this.nomeAgencia = "agencia-" + idAgencia;
-        Path pastaDados = Paths.get("data");
-        Files.createDirectories(pastaDados);
-        this.caminhoArquivo = pastaDados.resolve("eventos-" + nomeAgencia + ".jsonl");
+        Files.createDirectories(AgenciasConfig.DATA_DIR);
+        this.caminhoArquivo = AgenciasConfig.DATA_DIR.resolve("eventos-" + nomeAgencia + ".jsonl");
+        carregarEventosAnteriores(json);
+    }
+
+    /** Relê o log do disco, para o histórico das contas continuar disponível depois de um reinício. */
+    private void carregarEventosAnteriores(ObjectMapper json) throws IOException {
+        if (!Files.exists(caminhoArquivo)) return;
+        for (String linha : Files.readAllLines(caminhoArquivo, StandardCharsets.UTF_8)) {
+            if (linha.isBlank()) continue;
+            try {
+                eventosEmMemoria.add(json.readValue(linha, new TypeReference<Map<String, Object>>() {
+                }));
+            } catch (IOException e) {
+                // Linha cortada por uma queda no meio da escrita: ignora só ela
+            }
+        }
     }
 
     public synchronized Map<String, Object> registrar(String tipo, int[] timestampVetorial, Map<String, Object> detalhes) {
