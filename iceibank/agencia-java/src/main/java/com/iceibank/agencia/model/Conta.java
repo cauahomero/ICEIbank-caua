@@ -56,6 +56,24 @@ public class Conta {
         this.saldo -= valor;
     }
 
+    /** Fase 1 do 2PC (voto SIM num débito): trava o valor sem tirar da conta. False se o disponível não cobre. */
+    public synchronized boolean reservar(double valor) {
+        if (saldo - reservado < valor) return false;
+        reservado += valor;
+        return true;
+    }
+
+    /** COMMIT de um débito reservado: o dinheiro sai da conta e deixa de estar travado. */
+    public synchronized void efetivarReserva(double valor) {
+        saldo -= valor;
+        reservado -= valor;
+    }
+
+    /** ABORT de um débito reservado: só destrava, o saldo não muda. */
+    public synchronized void liberarReserva(double valor) {
+        reservado -= valor;
+    }
+
     /** Confere e debita de uma vez só, para duas operações não gastarem o mesmo disponível. */
     public synchronized boolean debitarSeDisponivel(double valor) {
         if (saldo - reservado < valor) return false;

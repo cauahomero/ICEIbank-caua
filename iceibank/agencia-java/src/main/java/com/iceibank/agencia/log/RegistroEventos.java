@@ -31,7 +31,11 @@ public class RegistroEventos {
             Map.entry("TRANSFERENCIA_FALHOU", "idOrigem"),
             Map.entry("TRANSFERENCIA_CONFIRMADA", "idOrigem"),
             Map.entry("TRANSFERENCIA_ESTORNADA", "idOrigem"),
-            Map.entry("TRANSFERENCIA_CREDITO_REMOTO", "idConta")
+            Map.entry("TRANSFERENCIA_CREDITO_REMOTO", "idConta"),
+            Map.entry("2PC_VOTO_SIM", "idConta"),
+            Map.entry("2PC_VOTO_NAO", "idConta"),
+            Map.entry("2PC_COMMIT_APLICADO", "idConta"),
+            Map.entry("2PC_ABORT_APLICADO", "idConta")
     );
 
     private final String nomeAgencia;

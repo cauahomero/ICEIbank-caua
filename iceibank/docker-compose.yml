@@ -13,6 +13,8 @@ x-agencia: &agencia
       condition: service_healthy
   environment: &comum
     AGENCIA_ID: "0"
+    # Injeção de falhas (Parte D): nome do ponto do 2PC em que a agência cai uma vez. Vazio = não cai
+    FALHA_2PC: ${FALHA_2PC_0:-}
     TOKEN_INTERNO: ${TOKEN_INTERNO:?defina TOKEN_INTERNO no arquivo .env}
     # Dentro da rede do Docker cada agência escuta em 4000 + id e é achada pelo nome do serviço
     PORTA_BASE: "4000"
@@ -32,6 +34,7 @@ services:
     environment:
       <<: *comum
       AGENCIA_ID: "1"
+      FALHA_2PC: ${FALHA_2PC_1:-}
     ports: ["4007:4001"]
     volumes: ["dados-1:/dados"]
   agencia-2:
@@ -39,6 +42,7 @@ services:
     environment:
       <<: *comum
       AGENCIA_ID: "2"
+      FALHA_2PC: ${FALHA_2PC_2:-}
     ports: ["4008:4002"]
     volumes: ["dados-2:/dados"]
 

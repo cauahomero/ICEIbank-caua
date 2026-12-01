@@ -1,12 +1,12 @@
 package com.iceibank.agencia.bully;
 
 import com.iceibank.agencia.config.AgenciasConfig;
+import com.iceibank.agencia.config.ClienteInterno;
 import com.iceibank.agencia.log.RegistroEventos;
 import com.iceibank.agencia.relogio.RelogioVetorial;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -24,7 +24,7 @@ public class BullyService {
     private final int idAgencia;
     private final RelogioVetorial relogio;
     private final RegistroEventos registro;
-    private final RestClient http;
+    private final RestClient http = ClienteInterno.criar(TIMEOUT_MS);
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "bully");
         t.setDaemon(true);
@@ -38,14 +38,6 @@ public class BullyService {
         this.idAgencia = idAgencia;
         this.relogio = relogio;
         this.registro = registro;
-
-        SimpleClientHttpRequestFactory fabrica = new SimpleClientHttpRequestFactory();
-        fabrica.setConnectTimeout(TIMEOUT_MS);
-        fabrica.setReadTimeout(TIMEOUT_MS);
-        this.http = RestClient.builder()
-                .requestFactory(fabrica)
-                .defaultHeader(AgenciasConfig.CABECALHO_TOKEN_INTERNO, AgenciasConfig.TOKEN_INTERNO)
-                .build();
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -93,8 +85,16 @@ public class BullyService {
     }
 
     public void receberCoordenador(int liderId, int[] vetorRecebido) {
-        liderAtual = liderId;
         int[] vetor = relogio.aoReceber(vetorRecebido);
+        // Regra do Bully: uma líder com id MENOR que o meu não vale. Acontece quando uma agência sobe antes
+        // das outras e se autoproclama líder, e o anúncio chega depois de eu já ter assumido.
+        // Em vez de aceitar, disputo a liderança (e venço, porque meu id é maior).
+        if (liderId < idAgencia) {
+            registro.registrar("LIDER_MENOR_REJEITADO", vetor, Map.of("liderId", liderId, "agencia", idAgencia));
+            dispararEleicao();
+            return;
+        }
+        liderAtual = liderId;
         registro.registrar("LIDER_ANUNCIADO", vetor, Map.of("liderId", liderId, "agencia", idAgencia));
     }
 

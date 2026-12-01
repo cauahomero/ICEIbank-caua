@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.iceibank.agencia.config.AgenciasConfig;
 import com.iceibank.agencia.model.Conta;
+import com.iceibank.agencia.twopc.Participacao;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -33,7 +34,7 @@ public class EstadoDuravel {
 
     /** Formato do arquivo no disco. */
     record Arquivo(List<Conta> contas, Map<String, Map<String, Object>> coordenacoes,
-                   Map<String, Map<String, Object>> participacoes) {
+                   Map<String, Participacao> participacoes) {
     }
 
     private final int idAgencia;
@@ -42,9 +43,9 @@ public class EstadoDuravel {
     private final ObjectMapper json;
 
     private final Map<Integer, Conta> contas = new ConcurrentHashMap<>();
-    // Transações em que esta agência é a coordenadora / uma participante (preenchidas a partir da Parte B)
+    // Transações em que esta agência é a coordenadora (Parte C) e em que é participante (chave txId:tipo)
     private final Map<String, Map<String, Object>> coordenacoes = new ConcurrentHashMap<>();
-    private final Map<String, Map<String, Object>> participacoes = new ConcurrentHashMap<>();
+    private final Map<String, Participacao> participacoes = new ConcurrentHashMap<>();
 
     public EstadoDuravel(@Value("${agencia.id}") int idAgencia, ObjectMapper json) throws IOException {
         this.idAgencia = idAgencia;
@@ -93,7 +94,7 @@ public class EstadoDuravel {
         return coordenacoes;
     }
 
-    public Map<String, Map<String, Object>> getParticipacoes() {
+    public Map<String, Participacao> getParticipacoes() {
         return participacoes;
     }
 }
