@@ -505,3 +505,42 @@ O relógio vetorial não é durável. Depois de cada queda, a agência 2 voltou 
    - **Log de decisões replicado:** a decisão ser gravada num lugar que a nova líder consiga ler (nas outras agências, por consenso, ou num armazenamento comum), para ela assumir as coordenações abertas e reentregar as decisões.
    - **Época (mandato) da liderança:** cada transação levar o número do mandato da líder que a iniciou, para a nova líder saber que existem transações de um mandato anterior e não responder "desconhecida, então ABORT" para elas.
    - **Protocolo de terminação entre participantes:** os participantes trocarem o que sabem. Se algum já recebeu COMMIT ou ABORT, todos aplicam o mesmo. Se algum votou NÃO, dá para abortar com segurança. Só quando todos votaram SIM e ninguém sabe a decisão é que não há saída além de esperar o coordenador, que é o bloqueio do cenário 5.
+
+## 9.2 Observabilidade das transações
+
+> **Observação:** o `agencia/transacoes.js` é o do roteiro. Só precisei exportar o `TOKEN_INTERNO` no `agencia/src/config.js` (ele não existia lá, e sem ele todas as agências respondiam 401). O `/2pc/transacoes` da agência em Java devolve os mesmos campos que o script lê. Para não precisar colar o segredo no terminal, o `transacoes.cmd` lê o token do `.env` e roda o script.
+
+1. Depois de uma transferência da conta 30 para a 31 pedida na agência 0 (`COMMIT`, txId `15037715`, print `transacoes-js.png`), filtrando essa transação:
+   ```
+   === Agência 0 (http://localhost:4006) ===
+     [participante] 15037715  DEBITO conta 30 valor 10  estado=COMMITADO
+   === Agência 1 (http://localhost:4007) ===
+     [participante] 15037715  CREDITO conta 31 valor 10  estado=COMMITADO
+   === Agência 2 (http://localhost:4008) ===
+     [coordenador] 15037715  estado=CONCLUIDA  decisao=COMMIT
+   ```
+   A coordenadora é a agência 2, a líder do Bully, mesmo o pedido tendo entrado pela agência 0. As agências 0 e 1 aparecem só como participantes, uma com o DEBITO e a outra com o CREDITO, as duas em `COMMITADO`. Na lista completa aparecem também os outros estados: `ABORTADO` nas transferências abortadas (saldo insuficiente, conta inexistente, timeouts da Parte D) e `CONCLUIDA decisao=ABORT` na coordenadora. A agência 1 também aparece como `[coordenador]` de uma transação (`fbeba03e`): é a que ela coordenou quando foi líder interina no cenário 5.
+2. Durante o bloqueio (repeti o cenário 5, txId `8c321ba7`):
+   ```
+   === Agência 0 (http://localhost:4006) ===
+     [participante] 8c321ba7  DEBITO conta 30 valor 10  estado=PREPARADO
+   === Agência 1 (http://localhost:4007) ===
+     [participante] 8c321ba7  CREDITO conta 31 valor 10  estado=PREPARADO
+   === Agência 2 (http://localhost:4008) ===
+     fora do ar
+   ```
+   Os participantes ficam em `PREPARADO`: votaram SIM e esperam a decisão. A coordenadora aparece "fora do ar", porque o script pergunta pela API e ela está parada. O estado dela só dá para ver no disco, e o `scripts/invariante.ps1` mostra uma coordenação aberta na agência 2, que é a `PREPARANDO` sem decisão. Depois do `docker compose start agencia-2`, a mesma consulta mostrou os participantes em `ABORTADO` e a coordenadora em `CONCLUIDA decisao=ABORT` (aborto presumido).
+
+## 9.3 Perguntas
+
+1. É um problema, sim. Cada transferência deixa uma coordenação na líder e duas participações nas agências envolvidas, e tudo fica no `estado-agencia-N.json`. Como esse arquivo é regravado inteiro a cada `salvar()`, que acontece em toda operação, cada depósito fica mais lento conforme o histórico cresce, além do disco e da memória. Só com os meus testes, as três agências já somavam 16 coordenações e 31 participações. A política que eu proporia:
+   - **Só apagar o que terminou.** Coordenação `CONCLUIDA`, ou seja, decidida e confirmada por todos os participantes, e participação `COMMITADO` ou `ABORTADO`. Nunca uma `PREPARANDO`, uma `DECIDIDA` ainda sem confirmação ou uma participação `PREPARADO`, porque é exatamente isso que a recuperação precisa.
+   - **Esperar um tempo antes de apagar** (por exemplo, alguns dias), e não apagar logo ao concluir. O registro concluído ainda é útil para responder a reenvios atrasados e para auditoria.
+   - **Mover para um arquivo de histórico** em vez de jogar fora. Num banco o registro da transação precisa existir por anos, só não precisa estar no arquivo quente que é regravado a cada operação.
+
+   O cuidado com o aborto presumido é a ordem das coisas. Para uma transação que não conhece, o `/2pc/status` responde ABORT. Se a líder apagasse uma coordenação COMMIT enquanto algum participante ainda estivesse em `PREPARADO`, esse participante perguntaria, ouviria "desconhecida, então ABORT" e liberaria a reserva, enquanto o outro lado já tinha creditado. O dinheiro seria criado. Por isso a coordenação só pode ser esquecida depois que **todos** os participantes confirmaram a decisão (`p.confirmou` em todos, que é o que leva a `CONCLUIDA`). Do lado do participante o risco é menor: se ele apagar uma participação finalizada e receber a mesma decisão de novo, o ABORT é aceito sem efeito, e o COMMIT dá 409. Só que esse 409 faria a líder reentregar para sempre. Então o participante também deve guardar o registro por um tempo maior que o período de reentrega.
+2. Quando é preciso saber o que cada agência **já tinha visto** no momento de um evento, e não só em que hora ele aconteceu. O horário de parede diz "veio depois", mas isso depende de o relógio de cada container estar acertado e não prova que um evento influenciou o outro. Dois exemplos dos meus testes:
+   - **Cenário 4, de onde veio o COMMIT:** a líder registrou `2PC_DECISAO_COMMIT` com `[40, 68, 83]`, e a agência 1 aplicou o COMMIT com `2PC_RESOLVIDA_POR_CONSULTA` em `[44, 77, 80]`. Pelo horário, a aplicação veio depois da decisão, como esperado. Pelo vetor, os dois eventos são **concorrentes**: na posição da agência 2, a agência 1 está em 80, ou seja, não "viu" o evento 83 da líder. A explicação é que ela soube da decisão pela consulta ao `/2pc/status`, e essa rota não carrega o vetor (a reentrega pelo `/2pc/decidir` carrega). O vetor revelou uma ligação causal que o log não registra, e o horário de parede esconderia isso. A correção seria a resposta do `/2pc/status` também levar o `vetorEnvio`.
+   - **Bloqueio, causa ou coincidência:** quando a líder cai, aparecem quase juntos o `2PC_VOTO_SIM` de uma agência, o `LIDER_NAO_RESPONDEU` de outra e os `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR`. Pelo horário, a ordem entre agências diferentes depende do relógio de cada máquina. Pelo vetor dá para dizer com certeza se o bloqueio veio depois do prepare daquela transação (o vetor do bloqueio domina o do `2PC_PREPARAR_ENVIADO` da líder) e quais eventos são independentes. Isso separa o que é consequência da queda do que só aconteceu ao mesmo tempo.
+
+   Isso só funciona com o vetor sobrevivendo às quedas. Antes da correção da Parte D, a agência 2 voltava em `[0, 0, 1]`, e todos os eventos dela depois de uma queda pareciam anteriores aos de antes.

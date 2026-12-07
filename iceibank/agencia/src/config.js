@@ -1,6 +1,7 @@
 const OFFSET = 6;
 
 const NUMERO_AGENCIAS = 3;
+const TOKEN_INTERNO = process.env.TOKEN_INTERNO ?? '';
 const PORTA_BASE = 4000 + OFFSET;
 
 const AGENCIAS = [
@@ -13,4 +14,4 @@ function agenciaResponsavel(idConta) {
   return idConta % NUMERO_AGENCIAS;
 }
 
-export { NUMERO_AGENCIAS, AGENCIAS, agenciaResponsavel, OFFSET };
+export { NUMERO_AGENCIAS, AGENCIAS, agenciaResponsavel, OFFSET, TOKEN_INTERNO };
