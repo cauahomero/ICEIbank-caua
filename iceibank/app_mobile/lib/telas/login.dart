@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../lideranca.dart';
 import '../sessao.dart';
+import '../tema.dart';
 import '../widgets/painel_lider.dart';
 
 class LoginTela extends StatefulWidget {
@@ -51,28 +52,32 @@ class _LoginTelaState extends State<LoginTela> {
   Widget build(BuildContext context) {
     final aviso = widget.sessao.aviso;
     return Scaffold(
-      appBar: AppBar(title: const Text('ICEIBank')),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            const FaixaMarca(titulo: 'ICEIBank', subtitulo: 'Banco distribuído do ICEI · 3 agências'),
             Card(
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(20),
                 child: Form(
                   key: _form,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text('Login', style: Theme.of(context).textTheme.headlineSmall),
+                      Text(
+                        'Bem-vindo',
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      Text('Acesso do operador da agência', style: Theme.of(context).textTheme.bodyMedium),
                       if (aviso != null) ...[
                         const SizedBox(height: 8),
                         Text(aviso, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                       ],
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 16),
                       TextFormField(
                         controller: _usuario,
-                        decoration: const InputDecoration(labelText: 'Usuário', border: OutlineInputBorder()),
+                        decoration: const InputDecoration(labelText: 'Usuário', prefixIcon: Icon(Icons.person_outline)),
                         textInputAction: TextInputAction.next,
                         validator: (v) => (v == null || v.trim().isEmpty) ? 'Informe o usuário' : null,
                       ),
@@ -82,7 +87,7 @@ class _LoginTelaState extends State<LoginTela> {
                         obscureText: !_mostrarSenha,
                         decoration: InputDecoration(
                           labelText: 'Senha',
-                          border: const OutlineInputBorder(),
+                          prefixIcon: const Icon(Icons.lock_outline),
                           suffixIcon: IconButton(
                             key: const Key('mostrar-senha'),
                             icon: Icon(_mostrarSenha ? Icons.visibility_off : Icons.visibility),
@@ -93,7 +98,7 @@ class _LoginTelaState extends State<LoginTela> {
                         onFieldSubmitted: (_) => _entrar(),
                         validator: (v) => (v == null || v.isEmpty) ? 'Informe a senha' : null,
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 20),
                       FilledButton(
                         onPressed: _carregando ? null : _entrar,
                         child: Text(_carregando ? 'Entrando...' : 'Entrar'),

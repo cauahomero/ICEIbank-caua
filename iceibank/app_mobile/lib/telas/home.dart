@@ -6,11 +6,12 @@ import '../lideranca.dart';
 import '../offline/modelos.dart';
 import '../offline/offline_first.dart';
 import '../sessao.dart';
+import '../tema.dart';
 import '../widgets/operacao.dart';
 import '../widgets/painel_lider.dart';
 import '../widgets/painel_pendentes.dart';
 
-class HomeTela extends StatelessWidget {
+class HomeTela extends StatefulWidget {
   const HomeTela({super.key, required this.api, required this.sessao, required this.monitor, required this.offline});
 
   final Api api;
@@ -19,10 +20,35 @@ class HomeTela extends StatelessWidget {
   final OfflineFirst offline;
 
   @override
+  State<HomeTela> createState() => _HomeTelaState();
+}
+
+class _HomeTelaState extends State<HomeTela> {
+  int _aba = 0;
+
+  static const _titulos = ['Minha agência', 'Transferir', 'Extrato', 'Rede de agências'];
+
+  void _novaConta() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => Padding(
+        padding: EdgeInsets.fromLTRB(12, 0, 12, MediaQuery.of(context).viewInsets.bottom + 12),
+        child: SingleChildScrollView(child: CriarConta(api: widget.api)),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final offline = widget.offline;
+    final monitor = widget.monitor;
+    Widget aba(List<Widget> filhos) => ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 96), children: filhos);
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('ICEIBank'),
+        title: Text(_titulos[_aba]),
         actions: [
           ListenableBuilder(
             listenable: offline,
@@ -33,49 +59,155 @@ class HomeTela extends StatelessWidget {
                   )
                 : const SizedBox.shrink(),
           ),
-          IconButton(tooltip: 'Sair', icon: const Icon(Icons.logout), onPressed: () => sessao.sair()),
+          IconButton(tooltip: 'Sair', icon: const Icon(Icons.logout), onPressed: () => widget.sessao.sair()),
         ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(12),
+        child: IndexedStack(
+          index: _aba,
           children: [
-            PainelLider(monitor: monitor),
-            PainelPendentes(offline: offline),
-            ConsultaSaldo(offline: offline),
-            DepositoSaque(offline: offline),
-            Transferencia(api: api),
-            CriarConta(api: api),
-            Historico(api: api),
+            aba([
+              _ResumoAgencia(monitor: monitor, offline: offline),
+              PainelPendentes(offline: offline),
+              ConsultaSaldo(offline: offline),
+              DepositoSaque(offline: offline),
+            ]),
+            aba([Transferencia(api: widget.api)]),
+            aba([Historico(api: widget.api)]),
+            aba([PainelLider(monitor: monitor)]),
           ],
         ),
+      ),
+      floatingActionButton: _aba == 0
+          ? FloatingActionButton.extended(
+              onPressed: _novaConta,
+              icon: const Icon(Icons.person_add_alt_1),
+              label: const Text('Nova conta'),
+            )
+          : null,
+      bottomNavigationBar: ListenableBuilder(
+        listenable: Listenable.merge([offline, monitor]),
+        builder: (context, _) {
+          final pendentes = offline.fila.length;
+          final fora = monitor.foraDoAr.length;
+          return NavigationBar(
+            selectedIndex: _aba,
+            onDestinationSelected: (i) => setState(() => _aba = i),
+            destinations: [
+              NavigationDestination(
+                icon: Badge(
+                  isLabelVisible: pendentes > 0,
+                  label: Text('$pendentes'),
+                  child: const Icon(Icons.account_balance_wallet_outlined),
+                ),
+                selectedIcon: const Icon(Icons.account_balance_wallet),
+                label: 'Conta',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.swap_horiz),
+                selectedIcon: Icon(Icons.swap_horizontal_circle),
+                label: 'Transferir',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.receipt_long_outlined),
+                selectedIcon: Icon(Icons.receipt_long),
+                label: 'Extrato',
+              ),
+              NavigationDestination(
+                icon: Badge(isLabelVisible: fora > 0, label: Text('$fora'), child: const Icon(Icons.hub_outlined)),
+                selectedIcon: const Icon(Icons.hub),
+                label: 'Rede',
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
+class _ResumoAgencia extends StatelessWidget {
+  const _ResumoAgencia({required this.monitor, required this.offline});
+
+  final MonitorLideranca monitor;
+  final OfflineFirst offline;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([monitor, offline]),
+      builder: (context, _) {
+        final lider = monitor.lider;
+        return FaixaMarca(
+          titulo: 'ICEIBank',
+          subtitulo: 'Saldo, depósito e saque · funciona offline',
+          rodape: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              offline.semRede
+                  ? const SeloFaixa(icone: Icons.cloud_off, texto: 'Offline', alerta: true)
+                  : const SeloFaixa(icone: Icons.cloud_done, texto: 'Online'),
+              SeloFaixa(
+                icone: Icons.workspace_premium,
+                texto: lider == null ? 'Sem líder' : 'Líder: agência $lider',
+                alerta: lider == null,
+              ),
+              SeloFaixa(
+                icone: Icons.dns,
+                texto: '${monitor.agenciasNoAr}/$numeroAgencias no ar',
+                alerta: monitor.agenciasNoAr < numeroAgencias,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _Cartao extends StatelessWidget {
-  const _Cartao({required this.titulo, required this.children, this.ajuda});
+  const _Cartao({required this.titulo, required this.icone, required this.children, this.ajuda});
 
   final String titulo;
+  final IconData icone;
   final String? ajuda;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
+    final cores = Theme.of(context).colorScheme;
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(titulo, style: Theme.of(context).textTheme.titleMedium),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: cores.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icone, size: 20, color: cores.primary),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    titulo,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
             if (ajuda != null)
               Padding(
-                padding: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.only(top: 8),
                 child: Text(ajuda!, style: Theme.of(context).textTheme.bodySmall),
               ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             ...children,
           ],
         ),
@@ -95,7 +227,7 @@ Widget _campo(
   child: TextFormField(
     controller: c,
     keyboardType: numerico ? TextInputType.numberWithOptions(decimal: decimal) : TextInputType.text,
-    decoration: InputDecoration(labelText: rotulo, border: const OutlineInputBorder(), isDense: true),
+    decoration: InputDecoration(labelText: rotulo),
     validator: validator,
   ),
 );
@@ -176,6 +308,7 @@ class _ConsultaSaldoState extends State<ConsultaSaldo> with OperacaoMixin, _Limp
       key: _form,
       child: _Cartao(
         titulo: 'Consultar saldo',
+        icone: Icons.search,
         children: [
           _campo(_id, 'Nº da conta', validator: validarConta),
           FilledButton(onPressed: carregando ? null : _consultar, child: const Text('Consultar')),
@@ -225,6 +358,7 @@ class _DepositoSaqueState extends State<DepositoSaque> with OperacaoMixin, _Limp
       key: _form,
       child: _Cartao(
         titulo: 'Depósito / Saque',
+        icone: Icons.payments_outlined,
         children: [
           _campo(_id, 'Nº da conta', validator: validarConta),
           _campo(_valor, 'Valor (R\$)', validator: validarValor, decimal: true),
@@ -334,6 +468,7 @@ class _TransferenciaState extends State<Transferencia> with OperacaoMixin {
       key: _form,
       child: _Cartao(
         titulo: 'Transferência',
+        icone: Icons.swap_horiz,
         ajuda: 'Contas da mesma agência: na hora. Entre agências: via fila, com confirmação.',
         children: [
           _campo(_origem, 'Conta de origem', validator: validarConta),
@@ -379,6 +514,7 @@ class _CriarContaState extends State<CriarConta> with OperacaoMixin {
       key: _form,
       child: _Cartao(
         titulo: 'Criar conta',
+        icone: Icons.person_add_alt_1,
         ajuda: 'A conta vai para a agência nº % $numeroAgencias (ex.: conta 4 → agência 1).',
         children: [
           _campo(_id, 'Nº da conta', validator: validarConta),
@@ -441,13 +577,10 @@ class _HistoricoState extends State<Historico> with OperacaoMixin {
   Future<void> _buscar() async {
     if (!_form.currentState!.validate()) return;
     setState(() => _eventos = null);
-    final r = await executar(
-      () => widget.api.historico(int.parse(_id.text.trim())),
-      (r) {
-        final c = r['conta'] as Map<String, dynamic>;
-        return 'Conta ${c['id']} (${c['nomeAluno']}) — saldo atual: ${moeda(c['saldo'] as num)}';
-      },
-    );
+    final r = await executar(() => widget.api.historico(int.parse(_id.text.trim())), (r) {
+      final c = r['conta'] as Map<String, dynamic>;
+      return 'Conta ${c['id']} (${c['nomeAluno']}) — saldo atual: ${moeda(c['saldo'] as num)}';
+    });
     if (r != null && mounted) {
       setState(() => _eventos = (r['eventos'] as List).cast<Map<String, dynamic>>());
     }
@@ -460,6 +593,7 @@ class _HistoricoState extends State<Historico> with OperacaoMixin {
       key: _form,
       child: _Cartao(
         titulo: 'Histórico da conta',
+        icone: Icons.receipt_long,
         ajuda: 'Últimos 20 eventos, mais recente primeiro, com o relógio vetorial de cada um. Precisa de conexão.',
         children: [
           _campo(_id, 'Nº da conta', validator: validarConta),
@@ -498,7 +632,9 @@ class _LinhaEvento extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Theme.of(context).dividerColor))),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: Theme.of(context).dividerColor)),
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

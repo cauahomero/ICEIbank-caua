@@ -8,6 +8,7 @@ import 'offline/offline_first.dart';
 import 'sessao.dart';
 import 'telas/home.dart';
 import 'telas/login.dart';
+import 'tema.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -55,7 +56,7 @@ class _IceibankAppState extends State<IceibankApp> {
     return MaterialApp(
       title: 'ICEIBank',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: const Color(0xFF1B5E9E), useMaterial3: true),
+      theme: temaIceibank(),
       home: ListenableBuilder(
         listenable: widget.sessao,
         builder: (context, _) => widget.sessao.logado
