@@ -86,9 +86,6 @@ public class BullyService {
 
     public void receberCoordenador(int liderId, int[] vetorRecebido) {
         int[] vetor = relogio.aoReceber(vetorRecebido);
-        // Regra do Bully: uma líder com id MENOR que o meu não vale. Acontece quando uma agência sobe antes
-        // das outras e se autoproclama líder, e o anúncio chega depois de eu já ter assumido.
-        // Em vez de aceitar, disputo a liderança (e venço, porque meu id é maior).
         if (liderId < idAgencia) {
             registro.registrar("LIDER_MENOR_REJEITADO", vetor, Map.of("liderId", liderId, "agencia", idAgencia));
             dispararEleicao();

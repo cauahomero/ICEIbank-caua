@@ -1,30 +1,22 @@
-# Ambiente do ICEIBank: 3 agências em containers, monitor de alertas e RabbitMQ.
-# Suba com .\iniciar.cmd (ou docker compose up -d --build). O segredo interno vem do arquivo .env.
 name: iceibank
 
 x-agencia: &agencia
   build: ./agencia-java
   image: iceibank-agencia
-  # Se o processo terminar com erro (ex.: uma queda injetada no 2PC), o Docker o sobe de novo
   restart: on-failure
-  # Espera o broker local aceitar conexões (o iniciar.cmd pula isso com --no-deps se usar o CloudAMQP)
   depends_on:
     rabbitmq:
       condition: service_healthy
   environment: &comum
     AGENCIA_ID: "0"
-    # Injeção de falhas (Parte D): nome do ponto do 2PC em que a agência cai uma vez. Vazio = não cai
     FALHA_2PC: ${FALHA_2PC_0:-}
     TOKEN_INTERNO: ${TOKEN_INTERNO:?defina TOKEN_INTERNO no arquivo .env}
-    # Dentro da rede do Docker cada agência escuta em 4000 + id e é achada pelo nome do serviço
     PORTA_BASE: "4000"
     AGENCIAS_HOSTS: agencia-0,agencia-1,agencia-2
-    # Sem RABBITMQ_URL (ex.: CloudAMQP, lida de rabbitmq.local pelo iniciar.cmd), usa o RabbitMQ abaixo
     RABBITMQ_URL: ${RABBITMQ_URL:-amqp://iceibank:iceibank@rabbitmq:5672}
     CDB_INTERVALOMS: ${CDB_INTERVALO_MS:-300000}
 
 services:
-  # Na máquina, as portas continuam 4006-4008: o app Flutter, o frontend e os scripts não mudam
   agencia-0:
     <<: *agencia
     ports: ["4006:4000"]
@@ -46,7 +38,6 @@ services:
     ports: ["4008:4002"]
     volumes: ["dados-2:/dados"]
 
-  # Funcionalidade adicional do Sprint 2: assina os alertas de saldo baixo de todas as agências
   monitor-alertas:
     image: iceibank-agencia
     depends_on: [agencia-0]
@@ -57,7 +48,6 @@ services:
                  "-Dloader.main=com.iceibank.agencia.MonitorAlertas",
                  "org.springframework.boot.loader.launch.PropertiesLauncher"]
 
-  # Painel de gerenciamento: http://localhost:15672 (usuário/senha: iceibank/iceibank)
   rabbitmq:
     image: rabbitmq:3.13-management
     container_name: iceibank-rabbitmq
@@ -73,7 +63,6 @@ services:
       timeout: 10s
       retries: 12
 
-# Um volume por agência, montado em /dados: o estado e os logs sobrevivem a recriar o container
 volumes:
   dados-0:
   dados-1:

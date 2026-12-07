@@ -1,10 +1,5 @@
 package com.iceibank.agencia.twopc;
 
-/**
- * A participação desta agência numa transação 2PC, gravada no estado durável.
- * PREPARADO = votou SIM e prometeu aplicar; COMMITADO / ABORTADO = a decisão já foi aplicada
- * (ou a agência votou NAO, que já é um ABORTADO).
- */
 public class Participacao {
 
     public static final String PREPARADO = "PREPARADO";
@@ -28,7 +23,6 @@ public class Participacao {
         this.motivo = motivo;
     }
 
-    /** O tipo entra na chave porque, com as duas contas na mesma agência, ela participa duas vezes da transação. */
     public static String chave(String txId, String tipo) {
         return txId + ":" + tipo;
     }

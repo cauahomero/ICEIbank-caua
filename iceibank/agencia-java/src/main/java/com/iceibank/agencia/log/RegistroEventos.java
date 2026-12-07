@@ -49,7 +49,6 @@ public class RegistroEventos {
         carregarEventosAnteriores(json);
     }
 
-    /** Relê o log do disco, para o histórico das contas continuar disponível depois de um reinício. */
     private void carregarEventosAnteriores(ObjectMapper json) throws IOException {
         if (!Files.exists(caminhoArquivo)) return;
         for (String linha : Files.readAllLines(caminhoArquivo, StandardCharsets.UTF_8)) {
@@ -58,7 +57,6 @@ public class RegistroEventos {
                 eventosEmMemoria.add(json.readValue(linha, new TypeReference<Map<String, Object>>() {
                 }));
             } catch (IOException e) {
-                // Linha cortada por uma queda no meio da escrita: ignora só ela
             }
         }
     }

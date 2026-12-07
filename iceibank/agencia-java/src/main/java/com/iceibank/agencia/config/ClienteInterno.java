@@ -3,7 +3,6 @@ package com.iceibank.agencia.config;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
-/** Cliente HTTP para as rotas internas das outras agências (Bully e 2PC): já manda o token compartilhado. */
 public final class ClienteInterno {
 
     private ClienteInterno() {

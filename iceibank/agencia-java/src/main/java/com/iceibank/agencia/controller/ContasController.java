@@ -195,7 +195,6 @@ public class ContasController {
         return ResponseEntity.ok(resposta);
     }
 
-    /** 422: o pedido é válido, mas o disponível (saldo menos o reservado pelo 2PC) não cobre o valor. */
     private ResponseEntity<Map<String, Object>> saldoInsuficiente(Conta conta) {
         Map<String, Object> corpo = new LinkedHashMap<>();
         corpo.put("erro", "Saldo insuficiente.");
