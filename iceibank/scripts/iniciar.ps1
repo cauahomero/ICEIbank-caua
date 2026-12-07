@@ -86,7 +86,7 @@ if ($CdbSegundos -gt 0) { $env:CDB_INTERVALO_MS = $CdbSegundos * 1000 }
 $servicos = @($Agencias | ForEach-Object { "agencia-$_" })
 if (-not $SemMonitor -and -not $somenteAlgumas) { $servicos += 'monitor-alertas' }
 Passo "Subindo $($servicos -join ', ')"
-$semDependencias = if ($env:RABBITMQ_URL) { @('--no-deps') } else { @() }
+$semDependencias = @(if ($env:RABBITMQ_URL) { '--no-deps' })
 Compose up -d --build @semDependencias @servicos
 if ($LASTEXITCODE -ne 0) { throw "docker compose up falhou." }
 
