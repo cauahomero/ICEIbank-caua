@@ -3,7 +3,7 @@ param([switch]$SemRecriarAgencias)
 $ErrorActionPreference = 'Stop'
 $raiz = Split-Path -Parent $PSScriptRoot
 function Passo($texto) { Write-Host "`n==> $texto" -ForegroundColor Cyan }
-function Compose { & docker compose -f (Join-Path $raiz 'docker-compose.yml') @args }
+function Compose { $ErrorActionPreference = 'Continue'; & docker compose -f (Join-Path $raiz 'docker-compose.yml') @args }
 
 $arquivoEnv = Join-Path $raiz '.env'
 $linhas = if (Test-Path $arquivoEnv) { Get-Content $arquivoEnv } else { @() }
