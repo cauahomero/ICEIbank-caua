@@ -581,14 +581,41 @@ Teste com as agências no ar (líder 2): a primeira transferência de R$ 10 da c
 
 Limitações: se a líder muda **enquanto a antiga está fora do ar**, a nova não consegue perguntar a ela, e a mesma chave pode virar uma segunda transferência. Resolver isso de vez é o mesmo problema do log de decisões replicado da resposta 4 da 8.7. E a chave guarda o resultado, seja ele qual for: se a primeira tentativa deu ABORT (por exemplo, saldo insuficiente), repetir a mesma chave devolve o mesmo ABORT. Para tentar de novo depois de depositar, o cliente usa uma chave nova.
 
-## Parte F (LocalStack)
+## 10.6 Parte F: nuvem local com LocalStack
 
-O código da Parte F está no repositório, mas ainda não consegui rodar: o LocalStack atual pede um auth token (conta gratuita), que eu ainda não configurei. O que já existe:
-- `nuvem/EventosNuvem.java`: depois de gravar a decisão, a líder publica o evento no tópico SNS em segundo plano, com timeout de 2 s, para a nuvem nunca atrasar nem derrubar o 2PC. Sem `SNS_TOPIC_ARN` ele fica desligado.
-- `serverless/gerar-comprovante` (SQS → Lambda → S3 + DynamoDB, com `batchItemFailures` e gravação idempotente) e `serverless/consultar-comprovante` (API Gateway → Lambda).
-- `localstack/init.sh` cria os recursos, e o `nuvem.cmd` empacota as Lambdas, sobe o LocalStack (profile `nuvem` do compose) e recria as agências.
+Tudo sobe com o `nuvem.cmd`. Ele empacota as duas Lambdas, sobe o LocalStack (profile `nuvem` do compose), roda o `localstack/init.sh` e recria as agências com o `SNS_TOPIC_ARN`. O token fica só no `.env`, que está no `.gitignore`. A publicação é feita em Java (`nuvem/EventosNuvem.java`, com o SDK v2 da AWS), em segundo plano e com timeout de 2 s, e a coordenadora chama logo depois de gravar a decisão.
 
-Os prints e as respostas da 10.7 ficam para quando o ambiente estiver rodando.
+- **COMMIT:** a transferência de R$ 5 da conta 30 para a 31 (`abd6c2c3...`) gerou `NUVEM_EVENTO_PUBLICADO` na líder (agência 2). Uns 10 s depois, o comprovante estava em `s3://iceibank-comprovantes/comprovantes/abd6c2c3-....json`, e o DynamoDB tinha 1 item. A primeira chamada demorou porque o LocalStack precisa preparar o container da Lambda.
+- **ABORT:** uma transferência de R$ 999.999 deu 422 por saldo insuficiente, e o comprovante dela existe com `"resultado": "ABORT"` e `"mensagem": "Transferencia nao realizada."`.
+- **`consultar-comprovante`:** feita em Node, a partir da `gerar-comprovante`. Ela lê o índice no DynamoDB e o JSON no S3 e fica exposta pelo API Gateway em `GET http://localhost:4566/restapis/iceibank/dev/_user_request_/comprovantes/{txId}`. A tag `_custom_id_` deixa o id da API fixo. Com o `txId` real ela devolveu o comprovante completo, e com `nao-existe` devolveu 404 `{"erro":"Nenhum comprovante para a transação nao-existe."}`.
+- **Nuvem fora do ar:** com o `docker compose stop localstack`, a transferência `dff1b636...` concluiu com COMMIT normalmente. No log da coordenadora apareceu `NUVEM_PUBLICACAO_FALHOU {erro=ApiCallTimeoutException}`. Depois de subir o LocalStack de novo, o comprovante dessa transferência **não existe**, por dois motivos:
+  1. o evento nunca chegou ao SNS e ninguém tenta publicar de novo;
+  2. o LocalStack não guarda estado entre reinícios, então voltou vazio (0 funções, nenhum bucket) e precisou do `init.sh` outra vez.
+
+  Isso é o que a pergunta 3 abaixo discute.
+
+## 10.7 Perguntas
+
+1. A garantia está em dois lugares da `serverless/gerar-comprovante/index.mjs`:
+   - **S3:** o objeto usa a chave `comprovantes/{txId}.json`, então gravar de novo só sobrescreve o mesmo arquivo com o mesmo conteúdo.
+   - **DynamoDB:** o `PutCommand` tem `ConditionExpression: 'attribute_not_exists(txId)'` (linha 40). Na segunda vez, ele falha com `ConditionalCheckFailedException`, e a função trata esse erro como sucesso (linha 44).
+
+   Um cenário concreto: a Lambda processa o lote, grava no S3 e no DynamoDB, mas passa do *visibility timeout* da fila. Isso é fácil no LocalStack, porque a primeira execução prepara o container. A mensagem fica visível de novo e é entregue outra vez. Também acontece se a função cai depois de gravar e antes de devolver a resposta: o SQS não sabe que deu certo e reentrega. Do nosso lado, um evento repetido também pode surgir se um dia a coordenadora republicar decisões na recuperação.
+2. Se a função lança uma exceção, o SQS considera o lote inteiro como falho e devolve todas as mensagens para a fila, inclusive as que já tinham sido processadas. Elas são reprocessadas, o que só não causa estrago porque a função é idempotente. Mesmo assim é trabalho dobrado. Pior: uma mensagem "venenosa", que sempre falha (por exemplo, um JSON inválido), faria as outras 4 do lote voltarem toda vez, até todas irem juntas para a DLQ. Com `batchItemFailures` (linha 51), só o `messageId` que falhou volta para a fila. As outras são apagadas, e a ruim pode ir sozinha para a DLQ depois do número máximo de tentativas.
+3. Para o dinheiro, é aceitável, porque o comprovante é só uma notificação e a fonte da verdade continua sendo o estado das agências. Para o cliente, não é: a transferência aconteceu e não tem comprovante, e foi exatamente isso que eu vi no teste com o LocalStack parado. No padrão **outbox**, o evento é gravado **na mesma escrita atômica** da decisão: uma "caixa de saída" no próprio `estado-agencia-N.json`, junto com a coordenação. Um processo separado lê a outbox, publica no SNS e só remove o evento depois do sucesso. Aqui eu faria assim:
+   - **Gravar junto:** ao gravar a decisão, gravar no mesmo `salvar()` um item `{txId, evento, publicado: false}`.
+   - **Publicar em segundo plano:** uma tarefa agendada, como a de reentrega que já existe a cada 3 s, tenta publicar os itens pendentes e marca `publicado: true` quando o SNS confirma.
+   - **Recuperar na subida:** o `recuperar()` não precisa de nada especial, porque os pendentes continuam na outbox e são publicados quando a agência sobe.
+
+   Isso dá entrega "pelo menos uma vez" até a nuvem. Se a agência cair depois de publicar e antes de marcar, o evento sai de novo, e é por isso que a Lambda já é idempotente. Também resolveria o caso da nuvem fora do ar: o comprovante seria gerado quando o LocalStack voltasse.
+4. As agências precisam de **estado** (contas, reservas, votos e decisões em disco), de processos sempre ligados (Bully, reentrega a cada 3 s, rendimento do CDB) e de baixa latência a cada pedido. Containers são bons para isso: volume persistente, sem *cold start*, e eu controlo quando a agência sobe e cai. Em troca, pago pelas máquinas mesmo paradas e escalo "na mão". O comprovante é o oposto: sem estado, disparado por evento, com um tráfego que acompanha o das transferências. No serverless, ele escala sozinho com a fila, custa zero sem uso e não tem servidor para manter. O custo é o *cold start*, que eu vi: a primeira execução levou alguns segundos. O 2PC dentro de uma função serverless seria má ideia por três motivos:
+   - **Tempo:** a função tem limite de tempo e pode ser encerrada a qualquer momento, e o coordenador precisa ficar vivo até todos confirmarem. Com um participante fora do ar, isso pode levar minutos ou horas, como no bloqueio do cenário 5.
+   - **Estado:** a função não tem disco durável próprio para a decisão. Ela precisaria de um banco externo, que vira o novo ponto de bloqueio.
+   - **Reentrega:** quem cuidaria da reentrega e da recuperação, que são processos contínuos? E o participante precisa manter reservas e responder a consultas, o que não combina com uma função efêmera que pode ter várias instâncias ao mesmo tempo.
+5. As **permissões**. No LocalStack, criei o papel `lambda-role` sem nenhuma política, e a Lambda gravou no S3 e no DynamoDB mesmo assim, porque o IAM não é verificado por padrão. Na AWS real, a primeira execução daria `AccessDenied`, e eu precisaria dar ao papel `s3:PutObject`/`s3:GetObject`, `dynamodb:PutItem`/`GetItem` e as permissões do SQS (`ReceiveMessage`, `DeleteMessage`). A agência também precisaria de credenciais de verdade com `sns:Publish`, e não as chaves `test`. Outras diferenças:
+   - o *cold start* e a latência de rede, que mudam o timeout de 2 s da publicação, ainda mais com a agência fora da AWS;
+   - os limites de concorrência da Lambda e o *visibility timeout* da fila, que precisa ser maior que o tempo da função;
+   - o custo: cada publicação, mensagem, invocação, PUT no S3 e escrita no DynamoDB é cobrada. No LocalStack isso não aparece.
 
 ## Uso de IA
 
