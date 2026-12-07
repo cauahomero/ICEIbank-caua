@@ -14,7 +14,7 @@ x-agencia: &agencia
     PORTA_BASE: "4000"
     AGENCIAS_HOSTS: agencia-0,agencia-1,agencia-2
     RABBITMQ_URL: ${RABBITMQ_URL:-amqp://iceibank:iceibank@rabbitmq:5672}
-    CDB_INTERVALOMS: ${CDB_INTERVALO_MS:-300000}
+    CDB_INTERVALOMS: ${CDB_INTERVALO_MS:-1800000}
 
 services:
   agencia-0:

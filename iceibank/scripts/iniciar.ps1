@@ -5,7 +5,7 @@
 # Exemplos:
 #   .\iniciar.cmd                     sobe tudo (recompila a imagem se o codigo mudou)
 #   .\iniciar.cmd -Agencias 1         sobe so a agencia 1 (ex.: depois de derruba-la no teste de resiliencia)
-#   .\iniciar.cmd -CdbSegundos 20     CDB rende a cada 20s em vez de 5 min
+#   .\iniciar.cmd -CdbSegundos 20     CDB rende a cada 20s em vez de 30 min
 #   .\iniciar.cmd -SemJanelas         nao abre as janelas de log
 #
 # Broker na nuvem (CloudAMQP): coloque a URL amqps://... na primeira linha de iceibank\rabbitmq.local
