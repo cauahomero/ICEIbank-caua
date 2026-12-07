@@ -3,6 +3,7 @@ package com.iceibank.agencia.twopc;
 import com.iceibank.agencia.config.AgenciasConfig;
 import com.iceibank.agencia.config.ClienteInterno;
 import com.iceibank.agencia.log.RegistroEventos;
+import com.iceibank.agencia.nuvem.EventosNuvem;
 import com.iceibank.agencia.persistencia.EstadoDuravel;
 import com.iceibank.agencia.relogio.RelogioVetorial;
 import jakarta.annotation.PostConstruct;
@@ -29,6 +30,7 @@ public class CoordenadorService {
     private final RegistroEventos registro;
     private final EstadoDuravel estado;
     private final Falhas falhas;
+    private final EventosNuvem eventosNuvem;
     private final RestClient http = ClienteInterno.criar(TIMEOUT_MS);
     private final ExecutorService executor = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "2pc-coordenador");
@@ -36,11 +38,13 @@ public class CoordenadorService {
         return t;
     });
 
-    public CoordenadorService(RelogioVetorial relogio, RegistroEventos registro, EstadoDuravel estado, Falhas falhas) {
+    public CoordenadorService(RelogioVetorial relogio, RegistroEventos registro, EstadoDuravel estado, Falhas falhas,
+                              EventosNuvem eventosNuvem) {
         this.relogio = relogio;
         this.registro = registro;
         this.estado = estado;
         this.falhas = falhas;
+        this.eventosNuvem = eventosNuvem;
     }
 
     public Map<String, Object> coordenar(int idOrigem, int idDestino, double valor) {
@@ -66,6 +70,7 @@ public class CoordenadorService {
         estado.salvar();
         registro.registrar("2PC_DECISAO_" + coord.decisao, relogio.eventoLocal(), Map.of("txId", txId));
         falhas.falhar("coordenador-apos-decidir");
+        eventosNuvem.publicarDecisao(coord);
 
         emParalelo(coord.participantes, p -> entregarDecisao(coord, p));
         concluirSeTudoConfirmado(coord);

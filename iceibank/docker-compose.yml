@@ -15,6 +15,11 @@ x-agencia: &agencia
     AGENCIAS_HOSTS: agencia-0,agencia-1,agencia-2
     RABBITMQ_URL: ${RABBITMQ_URL:-amqp://iceibank:iceibank@rabbitmq:5672}
     CDB_INTERVALOMS: ${CDB_INTERVALO_MS:-1800000}
+    SNS_TOPIC_ARN: ${SNS_TOPIC_ARN:-}
+    AWS_ENDPOINT_URL: http://localstack:4566
+    AWS_REGION: us-east-1
+    AWS_ACCESS_KEY_ID: test
+    AWS_SECRET_ACCESS_KEY: test
 
 services:
   agencia-0:
@@ -62,6 +67,19 @@ services:
       interval: 5s
       timeout: 10s
       retries: 12
+
+  localstack:
+    image: localstack/localstack
+    container_name: iceibank-localstack
+    profiles: [nuvem]
+    ports: ["4566:4566"]
+    environment:
+      LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:-}
+      LAMBDA_DOCKER_NETWORK: iceibank_default
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./localstack:/scripts
+      - ./serverless/build:/serverless
 
 volumes:
   dados-0:
