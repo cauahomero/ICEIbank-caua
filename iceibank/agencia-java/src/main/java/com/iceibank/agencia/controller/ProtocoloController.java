@@ -58,6 +58,12 @@ public class ProtocoloController {
         return coordenador.statusDe(txId);
     }
 
+    @GetMapping("/2pc/resultado/{id}")
+    public ResponseEntity<?> resultado(@PathVariable String id) {
+        Map<String, Object> r = coordenador.resultadoLocal(id);
+        return r == null ? ResponseEntity.notFound().build() : ResponseEntity.ok(r);
+    }
+
     @GetMapping("/2pc/transacoes")
     public Map<String, Object> transacoes() {
         Map<String, Object> r = new LinkedHashMap<>();

@@ -116,7 +116,7 @@ public class ContasController {
                     transferencia.setIdOrigem(id);
                     transferencia.setIdDestino(req.getIdDestino());
                     transferencia.setValor(req.getValor());
-                    return transferencias.transferir(transferencia);
+                    return transferencias.transferir(transferencia, null);
                 }
                 default -> {
                     return erro(HttpStatus.BAD_REQUEST, "Tipo de operação pendente não suportado: use DEPOSITO, SAQUE ou TRANSFERENCIA.");

@@ -26,6 +26,7 @@ public class Coordenacao {
     }
 
     public String txId;
+    public String chave;
     public String estado;
     public String decisao;
     public int idOrigem;
