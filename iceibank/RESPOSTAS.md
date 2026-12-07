@@ -594,6 +594,23 @@ Tudo sobe com o `nuvem.cmd`. Ele empacota as duas Lambdas, sobe o LocalStack (pr
 
   Isso é o que a pergunta 3 abaixo discute.
 
+- **Cenários 2 e 3 da Parte D com o `SNS_TOPIC_ARN` ativo:** repeti os dois para ver se a publicação mudou alguma coisa no 2PC. Não mudou.
+  - **Cenário 2 (`participante-apos-votar` na agência 0):** a sequência foi a mesma da Parte D:
+    - 422 por timeout do voto e `2PC_DECISAO_ABORT`;
+    - a reentrega da líder até a agência 0 voltar e aplicar o ABORT;
+    - `2PC_CONCLUIDA`.
+
+    O `NUVEM_EVENTO_PUBLICADO` apareceu logo depois da decisão, sem atrasar nada, e o comprovante `dcfae4d0...` existe com `"resultado": "ABORT"`.
+  - **Cenário 3 (`coordenador-antes-de-decidir` na agência 2):** também igual:
+    - 503 `INDETERMINADO` para o cliente;
+    - as duas participantes em `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR`;
+    - a agência 1 virando líder por alguns segundos;
+    - a 2 voltando com `2PC_ABORTO_PRESUMIDO`;
+    - as participantes resolvendo por `2PC_RESOLVIDA_POR_CONSULTA`.
+
+    Aqui **não houve publicação**, e a API devolve 404 para o `bc0484c3...`: a decisão saiu do `recuperar()`, que não publica na nuvem. É outro exemplo da pergunta 3 abaixo, e com o padrão outbox esse ABORT também teria comprovante.
+  - **Invariante:** antes e depois dos dois cenários, a soma ficou em R$ 4.531,58, sem nada reservado nem em dúvida.
+
 Prints em `evidencias/sprint4/`: `localstack-saude.png` (os 6 serviços `running`), `comprovante-s3-dynamo.png` (o comprovante `9be20eb3...` no S3 e no DynamoDB), `api-comprovante.png` (o mesmo comprovante pela API) e `nuvem-fora-do-ar.png` (COMMIT com o LocalStack parado e `NUVEM_PUBLICACAO_FALHOU` na líder).
 
 ## 10.7 Perguntas
