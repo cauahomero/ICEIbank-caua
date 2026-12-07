@@ -25,6 +25,7 @@ class Api {
   Api(this.sessao, {http.Client? cliente}) : _cliente = cliente ?? http.Client();
 
   static const timeout = Duration(seconds: 3);
+  static const timeoutTransferencia = Duration(seconds: 20);
 
   final Sessao sessao;
   final http.Client _cliente;
@@ -34,6 +35,7 @@ class Api {
     String metodo,
     String caminho, [
     Map<String, dynamic>? corpo,
+    Duration limite = timeout,
   ]) async {
     final token = sessao.token;
     final requisicao = http.Request(metodo, urlAgencia(agencia, caminho))..headers['Content-Type'] = 'application/json';
@@ -42,7 +44,7 @@ class Api {
 
     final http.Response resposta;
     try {
-      resposta = await http.Response.fromStream(await _cliente.send(requisicao).timeout(timeout));
+      resposta = await http.Response.fromStream(await _cliente.send(requisicao).timeout(limite));
     } catch (_) {
       throw ErroApi(0, 'Não foi possível contatar a agência $agencia (porta ${portaBase + agencia}).');
     }
@@ -115,10 +117,8 @@ class Api {
     'POST',
     '/transferencias',
     {'idOrigem': idOrigem, 'idDestino': idDestino, 'valor': valor},
+    timeoutTransferencia,
   );
-
-  Future<Map<String, dynamic>> consultarTransferencia(int agencia, String idTransferencia) =>
-      _requisitar(agencia, 'GET', '/transferencias/$idTransferencia');
 
   /// Público (sem JWT). Timeout curto: o painel prefere pular logo para outra agência.
   Future<Map<String, dynamic>> consultarLider(int agencia) async {

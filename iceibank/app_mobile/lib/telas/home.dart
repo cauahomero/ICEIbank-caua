@@ -393,73 +393,57 @@ class Transferencia extends StatefulWidget {
 }
 
 class _TransferenciaState extends State<Transferencia> with OperacaoMixin {
-  static const _tentativasAcompanhamento = 30;
-
   final _form = GlobalKey<FormState>();
   final _origem = TextEditingController();
   final _destino = TextEditingController();
   final _valor = TextEditingController();
-  Resultado? _acompanhamento;
 
   Future<void> _transferir() async {
     if (!_form.currentState!.validate()) return;
     final origem = int.parse(_origem.text.trim());
     final destino = int.parse(_destino.text.trim());
     final valor = lerValor(_valor.text)!;
-    setState(() => _acompanhamento = null);
-    final r = await executar(
-      () => widget.api.transferir(origem, destino, valor),
-      (r) => '${r['mensagem']} ${moeda(valor)} da conta $origem para a conta $destino.',
-    );
-    // Entre agências a API responde 202 (pendente): acompanha até o destino confirmar ou recusar
-    final idTransferencia = r?['idTransferencia'] as String?;
-    if (idTransferencia != null) _acompanhar(agenciaResponsavel(origem), idTransferencia);
+    setState(() {
+      carregando = true;
+      resultado = null;
+    });
+    Resultado r;
+    try {
+      final resp = await widget.api.transferir(origem, destino, valor);
+      final pendentes = (resp['pendentesDeConfirmacao'] as List?) ?? const [];
+      r = Resultado(
+        TipoMensagem.ok,
+        'Transferência de ${moeda(valor)} da conta $origem para a conta $destino concluída pelo 2PC '
+        '(coordenada pela agência ${resp['coordenador']}).'
+        '${pendentes.isEmpty ? '' : ' A agência ${pendentes.join(', ')} recebe a confirmação assim que responder.'}',
+      );
+    } on ErroApi catch (e) {
+      r = _descreverFalha(e);
+    }
+    if (mounted) {
+      setState(() {
+        resultado = r;
+        carregando = false;
+      });
+    }
   }
 
-  Future<void> _acompanhar(int agencia, String idTransferencia) async {
-    setState(
-      () => _acompanhamento = const Resultado(TipoMensagem.pendente, 'Aguardando confirmação da agência de destino...'),
-    );
-    for (var i = 0; i < _tentativasAcompanhamento; i++) {
-      await Future<void>.delayed(const Duration(seconds: 1));
-      if (!mounted) return;
-      final Map<String, dynamic> t;
-      try {
-        t = await widget.api.consultarTransferencia(agencia, idTransferencia);
-      } on ErroApi catch (e) {
-        if (mounted) {
-          setState(
-            () => _acompanhamento = Resultado(TipoMensagem.erro, 'Não foi possível acompanhar a transferência: $e'),
-          );
-        }
-        return;
-      }
-      if (!mounted) return;
-      if (t['status'] == 'CONCLUIDA') {
-        setState(
-          () => _acompanhamento = Resultado(
-            TipoMensagem.ok,
-            'Confirmada pela agência ${t['agenciaDestino']}: a conta ${t['idDestino']} recebeu ${moeda(t['valor'] as num)}.',
-          ),
-        );
-        return;
-      }
-      if (t['status'] == 'ESTORNADA') {
-        setState(
-          () => _acompanhamento = Resultado(
-            TipoMensagem.erro,
-            'Transferência recusada: ${t['motivo']} O valor de ${moeda(t['valor'] as num)} voltou para a conta ${t['idOrigem']}.',
-          ),
-        );
-        return;
-      }
+  Resultado _descreverFalha(ErroApi e) {
+    if (e.status == 422) {
+      final motivos = ((e.dados?['motivos'] as List?) ?? const []).join(' ');
+      return Resultado(
+        TipoMensagem.erro,
+        'Transferência abortada pelo 2PC: ${motivos.isEmpty ? e.mensagem : motivos} Nenhum valor foi movimentado.',
+      );
     }
-    setState(
-      () => _acompanhamento = const Resultado(
+    if (e.semConexao) {
+      return const Resultado(
         TipoMensagem.pendente,
-        'Ainda pendente: a agência de destino não respondeu. A mensagem continua na fila e será processada quando ela voltar.',
-      ),
-    );
+        'A agência não respondeu a tempo. O 2PC pode ter concluído ou abortado a transferência: '
+        'confira o saldo e o extrato antes de tentar de novo.',
+      );
+    }
+    return Resultado(TipoMensagem.erro, e.toString());
   }
 
   @override
@@ -469,14 +453,25 @@ class _TransferenciaState extends State<Transferencia> with OperacaoMixin {
       child: _Cartao(
         titulo: 'Transferência',
         icone: Icons.swap_horiz,
-        ajuda: 'Contas da mesma agência: na hora. Entre agências: via fila, com confirmação.',
+        ajuda: 'Toda transferência passa pelo 2PC, coordenado pela agência líder: ou as duas contas mudam, ou nenhuma.',
         children: [
           _campo(_origem, 'Conta de origem', validator: validarConta),
           _campo(_destino, 'Conta de destino', validator: validarConta),
           _campo(_valor, 'Valor (R\$)', validator: validarValor, decimal: true),
-          FilledButton(onPressed: carregando ? null : _transferir, child: const Text('Transferir')),
+          FilledButton(
+            onPressed: carregando ? null : _transferir,
+            child: Text(carregando ? 'Transferindo...' : 'Transferir'),
+          ),
+          if (carregando) ...[
+            const SizedBox(height: 12),
+            const LinearProgressIndicator(),
+            const SizedBox(height: 8),
+            Text(
+              'Executando o 2PC: as agências votam e a líder decide. Pode levar alguns segundos.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
           Mensagem(resultado),
-          Mensagem(_acompanhamento),
         ],
       ),
     );
@@ -541,11 +536,16 @@ class _CriarContaState extends State<CriarConta> with OperacaoMixin {
   }
 }
 
-/// Como cada tipo de evento do log aparece no extrato. [sinal]: 1 entrada, -1 saída, 0 só informativo.
-typedef _TipoEvento = ({String Function(Map<String, dynamic> d) descricao, int sinal, String campoValor});
+typedef _TipoEvento = ({
+  String Function(Map<String, dynamic> d) descricao,
+  int Function(Map<String, dynamic> d) sinal,
+  String campoValor,
+});
 
 _TipoEvento _evento(String Function(Map<String, dynamic> d) descricao, int sinal, {String campoValor = 'valor'}) =>
-    (descricao: descricao, sinal: sinal, campoValor: campoValor);
+    (descricao: descricao, sinal: (_) => sinal, campoValor: campoValor);
+
+int _sinal2pc(Map<String, dynamic> d) => d['tipo'] == 'DEBITO' ? -1 : 1;
 
 final Map<String, _TipoEvento> _tiposEvento = {
   'CRIAR_CONTA': _evento((_) => 'Abertura de conta', 1, campoValor: 'saldoInicial'),
@@ -558,6 +558,17 @@ final Map<String, _TipoEvento> _tiposEvento = {
   'TRANSFERENCIA_FALHOU': _evento((d) => 'Falha ao transferir para conta ${d['idDestino']} (valor devolvido)', 1),
   'TRANSFERENCIA_CONFIRMADA': _evento((d) => 'Transferência para conta ${d['idDestino']} confirmada pelo destino', 0),
   'TRANSFERENCIA_ESTORNADA': _evento((d) => 'Estorno: ${d['motivo']}', 1),
+  '2PC_VOTO_SIM': _evento(
+    (d) => d['tipo'] == 'DEBITO' ? 'Transferência: valor reservado (2PC)' : 'Transferência a receber (2PC)',
+    0,
+  ),
+  '2PC_VOTO_NAO': _evento((d) => 'Transferência recusada: ${d['motivo']}', 0),
+  '2PC_COMMIT_APLICADO': (
+    descricao: (d) => d['tipo'] == 'DEBITO' ? 'Transferência enviada (2PC)' : 'Transferência recebida (2PC)',
+    sinal: _sinal2pc,
+    campoValor: 'valor',
+  ),
+  '2PC_ABORT_APLICADO': _evento((_) => 'Transferência abortada pelo 2PC (nada movimentado)', 0),
 };
 
 class Historico extends StatefulWidget {
@@ -624,7 +635,7 @@ class _LinhaEvento extends StatelessWidget {
     final valor = detalhes[tipo.campoValor] as num?;
     final vetor = (evento['timestampVetorial'] as List).join(', ');
     final quando = DateTime.tryParse('${evento['horaParede']}')?.toLocal();
-    final (String prefixo, Color? cor) = switch (tipo.sinal) {
+    final (String prefixo, Color? cor) = switch (tipo.sinal(detalhes)) {
       > 0 => ('+ ', Colors.green.shade800),
       < 0 => ('- ', Theme.of(context).colorScheme.error),
       _ => ('', null),
