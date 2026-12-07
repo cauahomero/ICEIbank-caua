@@ -29,3 +29,7 @@ Nos testes de falha do 2PC (Sprint 4, Parte D), o rendimento muda a soma dos sal
 ```powershell
 $env:CDB_INTERVALO_MS = "86400000"; docker compose up -d --no-deps agencia-0 agencia-1 agencia-2
 ```
+
+## Uso de IA
+
+O desenvolvimento contou com o apoio do Claude Code (Anthropic) em regime de co-work: implementação, depuração, scripts de teste e revisão das respostas. Os detalhes de cada sprint estão no fim de cada seção do `RESPOSTAS.md`.
