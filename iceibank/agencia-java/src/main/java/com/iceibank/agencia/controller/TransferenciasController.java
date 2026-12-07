@@ -1,129 +1,66 @@
 package com.iceibank.agencia.controller;
 
-import com.iceibank.agencia.alerta.AlertasSaldo;
-import com.iceibank.agencia.persistencia.EstadoDuravel;
+import com.iceibank.agencia.bully.BullyService;
 import com.iceibank.agencia.config.AgenciasConfig;
+import com.iceibank.agencia.config.ClienteInterno;
 import com.iceibank.agencia.dto.TransferenciaRequest;
-import com.iceibank.agencia.log.RegistroEventos;
-import com.iceibank.agencia.mensageria.MensagemTransferencia;
-import com.iceibank.agencia.mensageria.PublicadorTransferencias;
 import com.iceibank.agencia.mensageria.Transferencia;
 import com.iceibank.agencia.mensageria.TransferenciasRegistro;
-import com.iceibank.agencia.model.Conta;
-import com.iceibank.agencia.relogio.RelogioVetorial;
-import org.springframework.amqp.AmqpException;
-import org.springframework.beans.factory.annotation.Value;
+import com.iceibank.agencia.twopc.CoordenadorService;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.client.RestClient;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.UUID;
 
 @RestController
 public class TransferenciasController {
 
-    private final EstadoDuravel estado;
-    private final RelogioVetorial relogio;
-    private final RegistroEventos registro;
-    private final PublicadorTransferencias publicador;
-    private final TransferenciasRegistro transferencias;
-    private final AlertasSaldo alertas;
-    private final boolean simularDuplicidade;
+    private static final int TIMEOUT_ENCAMINHAMENTO_MS = 15000;
 
-    public TransferenciasController(EstadoDuravel estado, RelogioVetorial relogio, RegistroEventos registro,
-                                    PublicadorTransferencias publicador, TransferenciasRegistro transferencias,
-                                    AlertasSaldo alertas, @Value("${mensageria.simular-duplicidade}") boolean simularDuplicidade) {
-        this.estado = estado;
-        this.relogio = relogio;
-        this.registro = registro;
-        this.publicador = publicador;
+    private final BullyService bully;
+    private final CoordenadorService coordenador;
+    private final TransferenciasRegistro transferencias;
+    private final RestClient http = ClienteInterno.criar(TIMEOUT_ENCAMINHAMENTO_MS);
+
+    public TransferenciasController(BullyService bully, CoordenadorService coordenador, TransferenciasRegistro transferencias) {
+        this.bully = bully;
+        this.coordenador = coordenador;
         this.transferencias = transferencias;
-        this.alertas = alertas;
-        this.simularDuplicidade = simularDuplicidade;
     }
 
     @PostMapping("/transferencias")
     public ResponseEntity<?> transferir(@RequestBody TransferenciaRequest req) {
-        Conta contaOrigem = estado.getContas().get(req.getIdOrigem());
-        if (contaOrigem == null) return erro(HttpStatus.NOT_FOUND, "Conta de origem não encontrada nesta agência.");
+        if (req.getValor() <= 0) return erro(HttpStatus.BAD_REQUEST, "Informe idOrigem, idDestino e valor (> 0).");
+        if (req.getIdOrigem() == req.getIdDestino()) return erro(HttpStatus.BAD_REQUEST, "Origem e destino devem ser diferentes.");
 
-        int agenciaDestino = AgenciasConfig.agenciaResponsavel(req.getIdDestino());
-        boolean remota = agenciaDestino != estado.getIdAgencia();
-        String idTransferencia = UUID.randomUUID().toString();
+        Integer lider = bully.obterLiderAtual();
+        if (lider == null) return erro(HttpStatus.SERVICE_UNAVAILABLE, "Sem líder eleito no momento. Tente novamente.");
+        if (lider == bully.getIdAgencia()) return resultado(coordenador.coordenar(req.getIdOrigem(), req.getIdDestino(), req.getValor()));
 
-        // O débito é sempre local, pois esta agência é a dona da conta de origem
-        if (!contaOrigem.debitarSeDisponivel(req.getValor())) {
-            return ResponseEntity.unprocessableEntity().body(Map.of("erro", "Saldo insuficiente."));
-        }
-        estado.salvar();
-        int[] tsDebito = relogio.eventoLocal();
-        Map<String, Object> detalhesDebito = new LinkedHashMap<>();
-        detalhesDebito.put("idOrigem", req.getIdOrigem());
-        detalhesDebito.put("idDestino", req.getIdDestino());
-        detalhesDebito.put("valor", req.getValor());
-        if (remota) detalhesDebito.put("idTransferencia", idTransferencia);
-        registro.registrar("TRANSFERENCIA_DEBITO", tsDebito, detalhesDebito);
-
-        if (!remota) {
-            Conta contaDestino = estado.getContas().get(req.getIdDestino());
-            if (contaDestino == null) {
-                contaOrigem.creditar(req.getValor());
-                estado.salvar();
-                return erro(HttpStatus.NOT_FOUND, "Conta de destino não encontrada.");
-            }
-            int[] tsCredito = relogio.eventoLocal();
-            contaDestino.creditar(req.getValor());
-            estado.salvar();
-            Map<String, Object> detalhesCredito = new LinkedHashMap<>();
-            detalhesCredito.put("idOrigem", req.getIdOrigem());
-            detalhesCredito.put("idDestino", req.getIdDestino());
-            detalhesCredito.put("valor", req.getValor());
-            registro.registrar("TRANSFERENCIA_CREDITO", tsCredito, detalhesCredito);
-            alertas.verificar(contaOrigem, "TRANSFERENCIA");
-            return ResponseEntity.ok(Map.of("mensagem", "Transferência concluída (mesma agência)."));
-        }
-
-        // Entre agências: em vez de chamar a outra agência, publica na fila dela e não espera.
-        // A transferência é registrada antes de publicar, porque a confirmação pode chegar muito rápido.
-        Transferencia transferencia = new Transferencia(idTransferencia, req.getIdOrigem(), req.getIdDestino(),
-                agenciaDestino, req.getValor());
-        transferencias.adicionar(transferencia);
-
-        int[] tsEnvio = relogio.aoEnviar();
-        MensagemTransferencia msg = MensagemTransferencia.solicitacao(idTransferencia, estado.getIdAgencia(),
-                agenciaDestino, req.getIdOrigem(), req.getIdDestino(), req.getValor(), tsEnvio);
         try {
-            publicador.publicarCredito(agenciaDestino, msg);
-            if (simularDuplicidade) publicador.publicarCredito(agenciaDestino, msg);
-        } catch (AmqpException e) {
-            // Sem broker a mensagem nem saiu, então dá para desfazer o débito na hora
-            contaOrigem.creditar(req.getValor());
-            estado.salvar();
-            transferencia.finalizar(Transferencia.ESTORNADA, "Mensageria indisponível.");
-            Map<String, Object> detalhesFalha = new LinkedHashMap<>(detalhesDebito);
-            detalhesFalha.put("erro", e.getMessage());
-            registro.registrar("TRANSFERENCIA_FALHOU", relogio.eventoLocal(), detalhesFalha);
-            return erro(HttpStatus.SERVICE_UNAVAILABLE, "Mensageria indisponível. A transferência não foi feita e o débito foi desfeito.");
+            ResponseEntity<Map<String, Object>> resp = http.post()
+                    .uri(AgenciasConfig.urlAgencia(lider) + "/2pc/coordenar")
+                    .body(Map.of("idOrigem", req.getIdOrigem(), "idDestino", req.getIdDestino(), "valor", req.getValor()))
+                    .retrieve()
+                    .onStatus(status -> true, (pedido, resposta) -> {
+                    })
+                    .toEntity(new ParameterizedTypeReference<>() {
+                    });
+            return ResponseEntity.status(resp.getStatusCode()).body(resp.getBody());
+        } catch (Exception e) {
+            return erro(HttpStatus.SERVICE_UNAVAILABLE, "Coordenador indisponível. Nada foi aplicado; tente novamente.");
         }
+    }
 
-        Map<String, Object> detalhesEnvio = new LinkedHashMap<>();
-        detalhesEnvio.put("idOrigem", req.getIdOrigem());
-        detalhesEnvio.put("idDestino", req.getIdDestino());
-        detalhesEnvio.put("valor", req.getValor());
-        detalhesEnvio.put("idTransferencia", idTransferencia);
-        detalhesEnvio.put("idMensagem", msg.getIdMensagem());
-        detalhesEnvio.put("tipoMensagem", msg.getTipo());
-        detalhesEnvio.put("paraAgencia", agenciaDestino);
-        registro.registrar("MENSAGEM_ENVIADA", tsEnvio, detalhesEnvio);
-        alertas.verificar(contaOrigem, "TRANSFERENCIA");
-
-        Map<String, Object> resposta = new LinkedHashMap<>();
-        resposta.put("mensagem", "Transferência enviada para a agência " + agenciaDestino + ". Aguardando confirmação.");
-        resposta.put("idTransferencia", idTransferencia);
-        resposta.put("status", transferencia.getStatus());
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(resposta);
+    @PostMapping("/2pc/coordenar")
+    public ResponseEntity<?> coordenarARequisicao(@RequestBody TransferenciaRequest req) {
+        if (!Integer.valueOf(bully.getIdAgencia()).equals(bully.obterLiderAtual())) {
+            return erro(HttpStatus.CONFLICT, "Esta agência não é a líder.");
+        }
+        return resultado(coordenador.coordenar(req.getIdOrigem(), req.getIdDestino(), req.getValor()));
     }
 
     @GetMapping("/transferencias/{id}")
@@ -133,7 +70,11 @@ public class TransferenciasController {
         return ResponseEntity.ok(t);
     }
 
-    private ResponseEntity<Map<String, String>> erro(HttpStatus status, String mensagem) {
+    private static ResponseEntity<Map<String, Object>> resultado(Map<String, Object> r) {
+        return ResponseEntity.status("COMMIT".equals(r.get("resultado")) ? HttpStatus.OK : HttpStatus.UNPROCESSABLE_ENTITY).body(r);
+    }
+
+    private static ResponseEntity<Map<String, String>> erro(HttpStatus status, String mensagem) {
         return ResponseEntity.status(status).body(Map.of("erro", mensagem));
     }
 }

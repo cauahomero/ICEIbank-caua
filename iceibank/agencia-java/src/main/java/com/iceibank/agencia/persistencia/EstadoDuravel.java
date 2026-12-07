@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.iceibank.agencia.config.AgenciasConfig;
 import com.iceibank.agencia.model.Conta;
+import com.iceibank.agencia.twopc.Coordenacao;
 import com.iceibank.agencia.twopc.Participacao;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -21,19 +22,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Tudo que precisa sobreviver a uma queda (contas, reservas e o estado das transações 2PC) fica
- * em UM arquivo por agência. Assim a mudança de saldo e a do estado da transação vão juntas para
- * o disco, ou nenhuma das duas vai.
- *
- * A gravação é atômica: escreve num temporário, força a ida para o disco (fsync) e só então
- * renomeia para o nome definitivo. Se a agência cair no meio, sobra o arquivo antigo inteiro.
- */
 @Component
 public class EstadoDuravel {
 
-    /** Formato do arquivo no disco. */
-    record Arquivo(List<Conta> contas, Map<String, Map<String, Object>> coordenacoes,
+    record Arquivo(List<Conta> contas, Map<String, Coordenacao> coordenacoes,
                    Map<String, Participacao> participacoes) {
     }
 
@@ -43,8 +35,7 @@ public class EstadoDuravel {
     private final ObjectMapper json;
 
     private final Map<Integer, Conta> contas = new ConcurrentHashMap<>();
-    // Transações em que esta agência é a coordenadora (Parte C) e em que é participante (chave txId:tipo)
-    private final Map<String, Map<String, Object>> coordenacoes = new ConcurrentHashMap<>();
+    private final Map<String, Coordenacao> coordenacoes = new ConcurrentHashMap<>();
     private final Map<String, Participacao> participacoes = new ConcurrentHashMap<>();
 
     public EstadoDuravel(@Value("${agencia.id}") int idAgencia, ObjectMapper json) throws IOException {
@@ -90,7 +81,7 @@ public class EstadoDuravel {
         return contas;
     }
 
-    public Map<String, Map<String, Object>> getCoordenacoes() {
+    public Map<String, Coordenacao> getCoordenacoes() {
         return coordenacoes;
     }
 
