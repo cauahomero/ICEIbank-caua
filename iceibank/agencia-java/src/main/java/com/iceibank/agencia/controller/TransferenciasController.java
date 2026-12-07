@@ -13,6 +13,11 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestClient;
 
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
@@ -51,8 +56,28 @@ public class TransferenciasController {
                     });
             return ResponseEntity.status(resp.getStatusCode()).body(resp.getBody());
         } catch (Exception e) {
-            return erro(HttpStatus.SERVICE_UNAVAILABLE, "Coordenador indisponível. Nada foi aplicado; tente novamente.");
+            if (naoChegouNaLider(e)) {
+                return erro(HttpStatus.SERVICE_UNAVAILABLE, "Coordenador indisponível. Nada foi aplicado; tente novamente.");
+            }
+            Map<String, Object> incerto = new LinkedHashMap<>();
+            incerto.put("resultado", "INDETERMINADO");
+            incerto.put("coordenador", lider);
+            incerto.put("erro", "A agência " + lider + " (coordenadora) parou de responder no meio da transferência. "
+                    + "Ela pode ter sido concluída: confira o saldo e o extrato antes de tentar de novo.");
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(incerto);
         }
+    }
+
+    private static boolean naoChegouNaLider(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof ConnectException || t instanceof UnknownHostException || t instanceof NoRouteToHostException) {
+                return true;
+            }
+            if (t instanceof SocketTimeoutException && String.valueOf(t.getMessage()).toLowerCase().contains("connect")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @PostMapping("/2pc/coordenar")

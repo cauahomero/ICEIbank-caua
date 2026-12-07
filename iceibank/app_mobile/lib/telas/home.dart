@@ -436,6 +436,9 @@ class _TransferenciaState extends State<Transferencia> with OperacaoMixin {
         'Transferência abortada pelo 2PC: ${motivos.isEmpty ? e.mensagem : motivos} Nenhum valor foi movimentado.',
       );
     }
+    if (e.dados?['resultado'] == 'INDETERMINADO') {
+      return Resultado(TipoMensagem.pendente, e.mensagem);
+    }
     if (e.semConexao) {
       return const Resultado(
         TipoMensagem.pendente,
