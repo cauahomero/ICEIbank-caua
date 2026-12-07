@@ -594,6 +594,8 @@ Tudo sobe com o `nuvem.cmd`. Ele empacota as duas Lambdas, sobe o LocalStack (pr
 
   Isso é o que a pergunta 3 abaixo discute.
 
+Prints em `evidencias/sprint4/`: `localstack-saude.png` (os 6 serviços `running`), `comprovante-s3-dynamo.png` (o comprovante `9be20eb3...` no S3 e no DynamoDB), `api-comprovante.png` (o mesmo comprovante pela API) e `nuvem-fora-do-ar.png` (COMMIT com o LocalStack parado e `NUVEM_PUBLICACAO_FALHOU` na líder).
+
 ## 10.7 Perguntas
 
 1. A garantia está em dois lugares da `serverless/gerar-comprovante/index.mjs`:
